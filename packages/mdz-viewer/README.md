@@ -6,18 +6,18 @@ Zipped Container) archives in any browser.
 **Status:** 0.1.0-alpha. Core rendering works; signature verification, cell
 re-execution, and accessibility conformance are landing in Phase 3.
 
-## Install
+## Local setup
 
-```bash
-npm install @mdz-format/viewer
-```
+The package is private during the alpha. Install workspace dependencies
+with `bun install --frozen-lockfile` at the repository root. Import
+`@mdz-format/viewer` in a bundled workspace application or use the demo below.
 
 ## Use
 
 ### Declarative
 
 ```html
-<script type="module" src="https://unpkg.com/@mdz-format/viewer"></script>
+<!-- Import the component in the application entry module first. -->
 
 <mdz-viewer src="paper.mdz"></mdz-viewer>
 <mdz-viewer
@@ -80,22 +80,10 @@ the viewer a defense-in-depth posture against malicious archives.
 
 ## Accessibility
 
-Target: **WCAG 2.1 AA** once the automated conformance suite (Phase 3.3)
-ships. Current 0.1.0-alpha state:
-
-- ✓ `role="article"`, `aria-live="polite"` on the content region.
-- ✓ Honors `prefers-color-scheme` when `theme="auto"`.
-- ✓ Sanitizer respects archive-declared `document.accessibility.features`
-  (passes them through as DOM attributes).
-- ⏳ Automated conformance suite (axe-core + Playwright) under
-  development in `tests/accessibility/` (Phase 3.3).
-- ⏳ Manual screen-reader (NVDA / JAWS / VoiceOver) testing is Phase 3.3
-  scope; no claims about passing real screen-reader review yet.
-
-If you ship MDZ archives that claim WCAG 2.1 AA in their
-`document.accessibility.api_compliance`, the viewer's current renderer
-is NOT yet certified to preserve that claim in its output. Expect a
-formal conformance report at the Phase 3.3 milestone.
+The viewer has an article landmark, keyboard skip control, focus indicators,
+an accessible metadata disclosure and a status region. See the
+[automated report](../../tests/accessibility/README.md) for measured coverage.
+Screen-reader testing and formal WCAG conformance review remain open.
 
 ## Size budget
 
@@ -115,19 +103,16 @@ The alpha scope ships rendering + sanitization + locale resolution. Not yet:
 - Re-execute `::cell` blocks via Pyodide / webR (planned 0.3.0)
 - Signature verification panel (Phase 3)
 - Annotation layer for peer review (Phase 3)
-- KaTeX math rendering (planned 0.2.0)
 - Syntax highlighting (planned 0.2.0)
-- Cross-references (`::ref`) and citations (`::cite`) rendering (blocked on spec v2.1)
 
 ## Development
 
 ```bash
 cd packages/mdz-viewer
-npm install
-npm run dev       # Vite dev server with demo page
-npm run build     # Produce dist/mdz-viewer.js
-npm run test      # Vitest unit + sanitizer tests
-npm run typecheck # tsc --noEmit
+bun run dev       # Vite dev server with demo page
+bun run build     # Compile the TypeScript modules
+bun run test      # Vitest unit + sanitizer tests
+bun run typecheck # tsc --noEmit
 ```
 
 ## License
@@ -145,7 +130,7 @@ served with HTTP byte ranges. Cross-origin hosts should expose
 `Accept-Ranges` and `Content-Range` via CORS. The reader falls back to
 a full download when ranges are unsupported. It defers non-Markdown files
 in `assets/` and skips history in range mode. Images, video and audio
-load as they enter the viewport. A declared SHA-256 mismatch prevents
+load as they enter the viewport. A declared SHA-256 or SHA-512 mismatch prevents
 display and emits `mdz-asset-unverified`. This checks content against the
 manifest and does not authenticate the manifest itself.
 

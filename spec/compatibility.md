@@ -24,6 +24,13 @@ A suffix alone does not establish the content type.
    regenerate their integrity metadata and obtain new signatures before
    claiming the result is signed. Keep the original archive available.
 
+## Converting an unsigned archive
+
+Run `mdz convert old.mdx -o paper.mdz` to make a separate copy. The CLI
+refuses to overwrite the destination. Conversion preserves document text
+and IDs. When changing a protected manifest, reissue it from the original
+authoring tool and sign the new revision.
+
 ## Updating applications
 
 Import `MDZDocument` and `MDZManifest` from

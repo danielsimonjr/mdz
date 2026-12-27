@@ -51,6 +51,18 @@ class ProjectTest(unittest.TestCase):
                 self.assertEqual(manifest["document"]["title"], "Trial & Results")
                 self.assertEqual(manifest["document"]["authors"], [{"name": "A. Example"}])
 
+    def test_rejects_duplicate_versions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out = Path(tmp) / "test.mdz", Path(tmp) / "project.zip"
+            with zipfile.ZipFile(src, "w") as archive:
+                archive.writestr("manifest.json", json.dumps({
+                    "mdz_version": "2.0.0", "mdx_version": "2.0.0"
+                }))
+            proc = subprocess.run([*MODULE, "export", src, out], capture_output=True)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn(b"Duplicate version fields", proc.stderr)
+            self.assertFalse(out.exists())
+
     def test_rejects_unsafe_figures(self):
         with tempfile.TemporaryDirectory() as tmp:
             src, out = Path(tmp) / "test.mdz", Path(tmp) / "project.zip"

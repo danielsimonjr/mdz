@@ -8,7 +8,7 @@ Normative grammar definitions for MDZ directives and block-attribute markers.
 |------|--------|----------|
 | `mdz-directives.abnf` | RFC 5234 ABNF | Spec readers; normative |
 | `mdz-directives.lark` | Lark PEG | Python reference parser (Phase 1) |
-| `mdz-directives.pegjs` | PEG.js | TypeScript / JS parsers (Phase 1, optional) |
+| [TypeScript parser](../../implementations/typescript/mdz_parser.ts) | Chevrotain attributes and line scanner | TypeScript reference parser |
 
 The **ABNF is the normative source**. If the Lark or PEG grammars diverge
 from the ABNF, the ABNF wins and the derived grammars must be corrected.

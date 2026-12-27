@@ -12,6 +12,7 @@ import chalk from 'chalk';
 import path from 'path';
 
 // Import commands
+import convertCommand from './commands/convert.js';
 import viewCommand from './commands/view.js';
 import extractCommand from './commands/extract.js';
 import infoCommand from './commands/info.js';
@@ -66,6 +67,12 @@ program
   .option('-m, --manifest', 'Show full manifest JSON')
   .option('-a, --assets', 'List all assets with details')
   .action(infoCommand);
+
+program
+  .command('convert <file>')
+  .description('Save a legacy archive as a new MDZ copy')
+  .requiredOption('-o, --output <path>', 'New .mdz filename')
+  .action(convertCommand);
 
 // Edit command - interactive editor
 program

@@ -910,9 +910,11 @@ A profile is itself a JSON document declaring:
 
 ### 13.4 Reference Profiles (mdz-format.org/profiles/)
 
-The v2.0 spec ships two reference profiles:
+The v2.0 draft includes four [reference profiles](profiles/).
 
-- `scientific-paper/v1` — abstract, introduction, methods, results, discussion, references
+- `mdz-core/v1` — baseline archive structure
+- `mdz-advanced/v1` — integrity, signatures and provenance
+- `scientific-paper/v1` — article structure, references and data availability
 - `api-reference/v1` — overview, authentication, endpoints, errors, examples, rate-limits
 
 Additional community profiles (recipe, contract, slide-deck, etc.) MAY be registered.
@@ -1325,17 +1327,19 @@ A conforming v2.0 viewer SHOULD:
 
 ### 20.3 Conformance Testing
 
-Reference test documents for v2.0 features are under `tests/v2.0/`:
+The [comprehensive example](../examples/v2/comprehensive.mdz) exercises
+locales, content-addressed assets, cells, transclusion, profiles,
+accessibility metadata, history, signature data and responsive variants.
+Its illustrative signatures do not establish trust.
 
-1. Multi-locale document — `tests/v2.0/locales-basic/`
-2. Content-addressed assets — `tests/v2.0/content-addressed/`
-3. Computational cells — `tests/v2.0/cells-python/`
-4. Transclusion — `tests/v2.0/transclusion/`
-5. Document profiles — `tests/v2.0/profile-scientific-paper/`
-6. Accessibility-rich document — `tests/v2.0/accessibility-full/`
-7. Multi-parent version history — `tests/v2.0/fork-graph/`
-8. Multi-signature — `tests/v2.0/multi-sig/`
-9. Responsive variants — `tests/v2.0/variants-responsive/`
+- [Schema and profile checks](../tests/v2.0/test_spec_examples.py) validate
+  complete manifest examples, reference ZIPs and profile definitions.
+- [Directive cases](../examples/v2/parser-fixtures/) and the
+  [conformance corpus](../tests/conformance/) cover valid and invalid input.
+- [Accessibility tests](../tests/accessibility/) exercise rendered documents.
+- [Archive readers](../bindings/README.md) share positive and negative ZIP cases.
+- [Detached annotation signatures](annotations.md) bind individual annotations
+  to a revision independently of archive-level signatures.
 
 Alignment fixture tests from v1.1 (`tests/alignment/`) MUST continue to pass against v2.0 viewers.
 

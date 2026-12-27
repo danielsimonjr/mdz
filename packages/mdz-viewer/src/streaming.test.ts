@@ -55,6 +55,19 @@ it("reads the manuscript before loading a video and reuses its bytes", async () 
   expect(transferred()).toBe(total);
 });
 
+it("honors a declared SHA-512 digest and refuses an unsupported algorithm", async () => {
+  const digest = await crypto.subtle.digest("SHA-512", new Uint8Array(300000));
+  const hex = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
+  serve(fixture("sha512:" + hex));
+  const archive = await loadArchive(url, options);
+  await archive.loadAsset!(video);
+  expect(archive.entries.has(video)).toBe(true);
+  serve(fixture("unknown:" + hex));
+  const unsupported = await loadArchive(url, options);
+  await expect(unsupported.loadAsset!(video)).rejects.toThrow("Unsupported asset hash");
+  expect(unsupported.entries.has(video)).toBe(false);
+});
+
 it("does not publish bytes that fail their declared hash", async () => {
   serve(fixture("sha256:bad"));
   const archive = await loadArchive(url, options);

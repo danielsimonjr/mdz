@@ -178,8 +178,9 @@ A conformant writer:
 
 1. MUST emit one annotation JSON per `annotations/*.json` path.
 2. MUST set the `role` field.
-3. MUST either sign the annotation creator in `security.signatures` or
-   surface a clear warning to the author on save.
+3. MUST bind the creator through an archive signature covering the annotation
+   or a [detached annotation signature](../annotations.md). Unsigned replies
+   require a clear warning to the author on save.
 4. MUST NOT write `review-confidential-comment` or `review-*` decision
    motivations without a signed creator.
 

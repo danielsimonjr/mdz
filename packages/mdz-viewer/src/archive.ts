@@ -437,12 +437,17 @@ async function openRanges(source: string) {
     if (!loading.has(path)) {
       loading.set(path, (async () => {
         const data = await read();
-        const hash = Object.values(manifest.assets ?? {}).flat()
-          .find((entry) => entry.path === path)?.content_hash;
+        const asset = Object.values(manifest.assets ?? {}).flat()
+          .find((entry) => entry?.path === path);
+        const hash = asset?.content_hash ?? asset?.checksum;
         if (hash) {
-          const digest = await crypto.subtle.digest("SHA-256", data as BufferSource);
+          const algorithm = hash.split(":", 1)[0];
+          if (algorithm !== "sha256" && algorithm !== "sha512") {
+            throw new ArchiveLoadError("Unsupported asset hash", "Cannot verify this asset in this browser.");
+          }
+          const digest = await crypto.subtle.digest(algorithm === "sha512" ? "SHA-512" : "SHA-256", data as BufferSource);
           const hex = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
-          if (hash !== "sha256:" + hex) {
+          if (hash !== algorithm + ":" + hex) {
             throw new ArchiveLoadError("Asset hash mismatch", "This asset failed verification.");
           }
         }

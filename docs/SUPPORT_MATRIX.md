@@ -62,9 +62,9 @@ Implementations covered:
   the type-safe API surface; they're available via `Manifest::extra`.
 - VW surfaces signatures (renders trust badges) but doesn't
   cryptographically verify them in the browser.
-- ED reads existing signatures but the comment/reply/accept
-  creation flow that would emit new signatures is Phase 2.3b.4.3
-  (deferred).
+- ED supports [detached annotation signatures](../spec/annotations.md).
+  It does not issue an archive-wide signature or establish signer identity.
+- For the read-only Go, Swift and Kotlin APIs see [reader coverage](../bindings/README.md).
 
 ## Directives (spec §6 + `spec/grammar/mdz-directives.abnf`)
 
@@ -72,8 +72,8 @@ Implementations covered:
 |---|---|---|---|---|
 | `::cell{language=…}` | ✅ | ✅ | ✅ | ✅ + ▶ Run button |
 | `::output{type=…}` | ✅ | ✅ | ✅ | ✅ |
-| `::include[target=…]` | ✅ | ✅ | ✅ archive-aware | ✅ picker |
-| `::include` external URL + `content_hash` | ✅ | ✅ | ✅ enforced | 🟡 picker UI |
+| `::include[target=…]` | ✅ | ✅ | ✅ local files and heading fragments | ✅ picker |
+| `::include` external URL + `content_hash` | ✅ | ✅ | 🟡 pin required, no network fetch | 🟡 picker UI |
 | `::fig{id=…}` | ✅ | ✅ | ✅ + i18n labels | ✅ picker |
 | `::eq{id=…}` | ✅ | ✅ | ✅ | ✅ picker |
 | `::tab{id=…}` | ✅ | ✅ | ✅ | ✅ picker |
@@ -155,8 +155,8 @@ count that justifies the ~150 MB Playwright install on every push.
 | Reply-thread building (motivation=`replying`, target=parent id) | ✅ | ✅ | ✅ | ✅ | — |
 | Trust warnings (unsigned editor decisions, unsigned author/reviewer comments) | ✅ | ✅ | 🟡 surface | ✅ | — |
 | **Reply creation flow** (`createAnnotation` factory + `annotations:save` IPC + Reply button) | — | — | — | ✅ Phase 2.3b.4.3 | — |
-| **Comment / accept / reject creation flows** (target-selecting UX) | — | — | — | ❌ Phase 2.3b.4.4 | — |
-| **Cryptographic signing of created annotations** (ed25519 + `security/signatures.json` patch) | — | — | — | ❌ Phase 2.3b.4.4 | — |
+| **Editorial decisions** (whole manuscript) | — | — | — | ✅ signed decisions | — |
+| **Cryptographic signing of created annotations** (ed25519 + `security/signatures.json` patch) | — | — | — | ✅ decisions and optional signed replies | — |
 | **`--role=public\|editor` launch flag** (filter confidential + in-progress editorial) | — | — | — | ✅ Phase 2.3b.4.3 | — |
 
 ## Editor-desktop integration tests (Phase 2.3a.7)

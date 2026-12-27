@@ -35,6 +35,7 @@
  */
 
 
+import { requireMdzOutput, writeNewArchive } from '../lib/archive-output.js';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -66,6 +67,7 @@ const DROPPED_MIME_REASONS = {
 async function importIpynb(inputPath, options) {
     const spinner = ora('Reading notebook...').start();
     try {
+        if (options.output) requireMdzOutput(options.output);
         const absIn = path.resolve(inputPath);
         if (!fs.existsSync(absIn)) {
             spinner.fail(chalk.red(`File not found: ${absIn}`));
@@ -389,7 +391,7 @@ function buildManifest(nb, ctx) {
 }
 
 function writeArchive(outPath, conversion) {
-    const zip = new AdmZip();
+    const zip = new AdmZip({ noSort: true });
     // Normative ordering (v2.0 §10.2) — manifest.json first.
     zip.addFile(
         'manifest.json',
@@ -399,7 +401,7 @@ function writeArchive(outPath, conversion) {
     for (const [assetPath, bytes] of conversion.assets.entries()) {
         zip.addFile(assetPath, bytes);
     }
-    zip.writeZip(outPath);
+    writeNewArchive(zip, outPath);
 }
 
 export default importIpynb;

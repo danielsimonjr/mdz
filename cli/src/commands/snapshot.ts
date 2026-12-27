@@ -23,6 +23,7 @@
 'use strict';
 
 import fs from 'fs';
+import { requireEditable } from '../lib/archive-output.js';
 import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import chalk from 'chalk';
@@ -39,15 +40,24 @@ import {
 
 const INDEX_PATH = 'history/snapshots/index.json';
 
-function loadArchive(file) {
+function loadArchive(file, editing = false) {
   const filePath = path.resolve(file);
   if (!fs.existsSync(filePath)) {
     console.error(chalk.red(`File not found: ${filePath}`));
     process.exit(1);
   }
-  const zip = new AdmZip(filePath);
+  const zip = new AdmZip(filePath, { noSort: true });
   const data = readEntryText(zip, 'manifest.json');
-  const manifest = data === null ? null : canonicalManifest(JSON.parse(data));
+  const raw = data === null ? null : JSON.parse(data);
+  const manifest = raw === null ? null : canonicalManifest(raw);
+  if (editing) {
+    try {
+      requireEditable(filePath, raw);
+    } catch (error) {
+      console.error(chalk.red(error.message));
+      process.exit(1);
+    }
+  }
   return { filePath, zip, manifest };
 }
 
@@ -196,7 +206,7 @@ function createSubcommand(file, options) {
     console.error(chalk.red('--version is required (the version label this snapshot will receive)'));
     process.exit(1);
   }
-  const { filePath, zip } = loadArchive(file);
+  const { filePath, zip } = loadArchive(file, true);
   const index = loadIndex(zip);
   const docContent = readEntryText(zip, 'document.md');
   if (docContent == null) {

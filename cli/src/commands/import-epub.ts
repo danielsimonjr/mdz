@@ -34,6 +34,7 @@
 
 'use strict';
 
+import { requireMdzOutput, writeNewArchive } from '../lib/archive-output.js';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -52,6 +53,7 @@ const EPUB_NS = {
 async function importEpub(inputPath, options) {
     const spinner = ora('Reading EPUB...').start();
     try {
+        if (options.output) requireMdzOutput(options.output);
         const absIn = path.resolve(inputPath);
         if (!fs.existsSync(absIn)) {
             spinner.fail(chalk.red(`File not found: ${absIn}`));
@@ -188,7 +190,7 @@ async function importEpub(inputPath, options) {
             manifest.assets = { images: imageManifest };
         }
 
-        const out = new AdmZip();
+        const out = new AdmZip({ noSort: true });
         // Spec §10.2: manifest.json MUST be the first entry for streaming
         // viewers' EOCD prefetch. AdmZip orders entries by add order.
         out.addFile(
@@ -199,7 +201,7 @@ async function importEpub(inputPath, options) {
         for (const [mdzPath, { bytes }] of copiedAssets) {
             out.addFile(mdzPath, bytes);
         }
-        out.writeZip(outPath);
+        writeNewArchive(out, outPath);
 
         spinner.succeed(chalk.green(`Wrote ${path.basename(outPath)}`));
 

@@ -9,6 +9,23 @@ cd cli
 bun install
 ```
 
+## Save a legacy archive as MDZ
+
+Legacy inputs are read-only. Create a new copy before editing or adding a
+snapshot. The source stays unchanged. Choose a fresh filename for each
+conversion, creation or import.
+
+```bash
+mdz convert old.mdx -o revised.mdz
+mdz edit revised.mdz
+```
+
+Conversion changes the legacy manifest version key without upgrading the
+declared format version. Older URI fields, resource identifiers and links
+remain verbatim. Review them before distributing the copy. For archives
+with embedded or detached signatures or a manifest checksum, reissue the
+archive in its authoring tool instead of converting it.
+
 ## Usage
 
 ```bash

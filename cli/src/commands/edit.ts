@@ -5,6 +5,7 @@
 import { marked } from 'marked';
 import { createRequire } from 'node:module';
 import fs from 'fs';
+import { requireEditable } from '../lib/archive-output.js';
 import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import chalk from 'chalk';
@@ -45,7 +46,7 @@ class MDZEditor {
         const spinner = ora('Loading MDZ file...').start();
 
         try {
-            this.zip = new AdmZip(this.filePath);
+            this.zip = new AdmZip(this.filePath, { noSort: true });
             const entries = this.zip.getEntries();
 
             // Load manifest
@@ -53,7 +54,9 @@ class MDZEditor {
             if (!manifestEntry) {
                 throw new Error('Invalid MDZ file: missing manifest.json');
             }
-            this.manifest = canonicalManifest(JSON.parse(manifestEntry.getData().toString('utf8')));
+            const raw = JSON.parse(manifestEntry.getData().toString('utf8'));
+            this.manifest = canonicalManifest(raw);
+            requireEditable(this.filePath, raw);
 
             // Load content
             const entryPoint = this.manifest.content?.entry_point || 'document.md';
@@ -69,7 +72,10 @@ class MDZEditor {
     }
 
     async run() {
-        if (!await this.load()) return;
+        if (!await this.load()) {
+            process.exitCode = 1;
+            return;
+        }
 
         console.log(chalk.cyan('\n╔═══════════════════════════════════════════════════════════╗'));
         console.log(chalk.cyan('║') + '  ' + chalk.bold.white('MDZ Interactive Editor') + '                                  ' + chalk.cyan('║'));

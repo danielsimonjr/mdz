@@ -44,6 +44,8 @@ def read_project(path):
         if len(set(archive.namelist())) != len(archive.namelist()):
             raise ValueError("Duplicate project filenames")
         manifest = json.loads(archive.read("manifest.json"))
+        if "mdz_version" in manifest and "mdx_version" in manifest:
+            raise ValueError("Duplicate version fields: mdz_version and mdx_version")
         if not manifest.get("mdz_version", manifest.get("mdx_version")):
             raise ValueError("Missing mdz_version")
         doc = manifest["document"]

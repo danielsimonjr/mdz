@@ -2,6 +2,7 @@
  * Create command - Create new MDZ files
  */
 
+import { requireMdzOutput, writeNewArchive } from '../lib/archive-output.js';
 import fs from 'fs';
 import path from 'path';
 import chalk from 'chalk';
@@ -136,6 +137,15 @@ export function renderTemplate(template: string, values: Record<string, string>)
 }
 
 async function createCommand(name, options) {
+    if (options.output) {
+        try {
+            requireMdzOutput(options.output);
+        } catch (error) {
+            console.error(error.message);
+            process.exitCode = 1;
+            return;
+        }
+    }
     console.log(chalk.cyan('\n╔═══════════════════════════════════════════════════════════╗'));
     console.log(chalk.cyan('║') + '  ' + chalk.bold.white('Create New MDZ Document') + '                                 ' + chalk.cyan('║'));
     console.log(chalk.cyan('╚═══════════════════════════════════════════════════════════╝\n'));
@@ -212,7 +222,7 @@ async function createCommand(name, options) {
     const spinner = ora('Creating MDZ document...').start();
 
     try {
-        const zip = new AdmZip();
+        const zip = new AdmZip({ noSort: true });
         const timestamp = new Date().toISOString();
         const docId = crypto.randomUUID();
 
@@ -340,7 +350,7 @@ pre { background: #1e293b; color: #e2e8f0; padding: 1rem; border-radius: 8px; ov
 
         // Write the file
         const outputPath = path.resolve(answers.output);
-        zip.writeZip(outputPath);
+        writeNewArchive(zip, outputPath);
 
         spinner.succeed(chalk.green(`Created: ${outputPath}`));
 
