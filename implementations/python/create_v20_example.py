@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Generates `examples/v2/comprehensive.mdx` — a v2.0 document that
+"""Generates `examples/v2/comprehensive.mdz` — a v2.0 document that
 exercises every one of the ten new sections in
-`spec/MDX_FORMAT_SPECIFICATION_v2.0.md`.
+`spec/MDZ_FORMAT_SPECIFICATION_v2.0.md`.
 
 Run:
     python implementations/python/create_v20_example.py
 
 Output:
-    examples/v2/comprehensive.mdx
+    examples/v2/comprehensive.mdz
 
 Design: this is the *reference* v2.0 example. Every other per-feature
 example under `examples/v2/` isolates a single feature; this one shows
@@ -159,7 +159,7 @@ MD_JA = """\
 MD_VARIANT_SHORT = """\
 # Demo v2.0 — Executive Summary
 
-This archive demonstrates MDX v2.0's ten new capabilities in a single
+This archive demonstrates MDZ v2.0's ten new capabilities in a single
 document. For the full walkthrough, switch to the default variant.
 """
 
@@ -175,8 +175,8 @@ def build_manifest(now: str, doc_id: str, content_id: str) -> dict:
     cell_hash = sha256_hash(CELL_OUTPUT_PNG)
 
     return {
-        "$schema": "https://mdx-format.org/schemas/manifest-v2.schema.json",
-        "mdx_version": "2.0.0",
+        "$schema": "https://mdz-format.org/schemas/manifest-v2.schema.json",
+        "mdz_version": "2.0.0",
 
         "document": {
             "id": doc_id,
@@ -187,31 +187,31 @@ def build_manifest(now: str, doc_id: str, content_id: str) -> dict:
             "title": "Comprehensive v2.0 Demo",
             "subtitle": "One archive exercising all ten new v2.0 sections",
             "description": (
-                "Reference example that exercises every new section of the MDX v2.0 "
+                "Reference example that exercises every new section of the MDZ v2.0 "
                 "specification in a single archive — i18n, content-addressing, cells, "
                 "transclusion, profile, accessibility, provenance, multi-sig, variants."
             ),
             "authors": [
-                {"name": "MDX Format Authors", "url": "https://mdx-format.org/"}
+                {"name": "MDZ Format Authors", "url": "https://mdz-format.org/"}
             ],
             "created": now,
             "modified": now,
             "version": "1.0.0",
             "language": "en-US",
             "license": {"type": "CC-BY-4.0", "url": "https://creativecommons.org/licenses/by/4.0/"},
-            "keywords": ["mdx", "v2.0", "reference", "demo"],
+            "keywords": ["mdz", "v2.0", "reference", "demo"],
             "category": "specification-example",
 
             # §13
-            "profile": "https://mdx-format.org/profiles/api-reference/v1",
+            "profile": "https://mdz-format.org/profiles/api-reference/v1",
 
             # §15
             "derived_from": [
                 {
-                    "id": "urn:mdx:doc:upstream-reference",
+                    "id": "urn:mdz:doc:upstream-reference",
                     "version": "1.1.0",
                     "relation": "derivative-work",
-                    "notes": "Built on the v1.1 example-document.mdx as a structural base.",
+                    "notes": "Built on the v1.1 example-document.mdz as a structural base.",
                 }
             ],
 
@@ -374,8 +374,8 @@ def build_manifest(now: str, doc_id: str, content_id: str) -> dict:
                 {
                     "role": "author",
                     "signer": {
-                        "name": "MDX Format Authors",
-                        "did": "did:web:mdx-format.org",
+                        "name": "MDZ Format Authors",
+                        "did": "did:web:mdz-format.org",
                     },
                     "algorithm": "Ed25519",
                     "scope": "manifest-only",
@@ -439,7 +439,7 @@ def main() -> None:
             {
                 "version": "1.0.0",
                 "timestamp": now,
-                "author": {"name": "MDX Format Authors"},
+                "author": {"name": "MDZ Format Authors"},
                 "message": "Initial v2.0 reference example",
                 "snapshot": {"type": "full", "path": "history/snapshots/v1.0.0.md"},
                 "parent_versions": [],  # v2.0 multi-parent form, empty for initial
@@ -477,22 +477,22 @@ def main() -> None:
         ("history/snapshots/v1.0.0.md", MD_DEFAULT_EN.encode("utf-8")),
     ]
 
-    out = Path(__file__).resolve().parents[2] / "examples" / "v2" / "comprehensive.mdx"
+    out = Path(__file__).resolve().parents[2] / "examples" / "v2" / "comprehensive.mdz"
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as mdx:
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as mdz:
         for path, data in ordered:
             info = zipfile.ZipInfo(path)
             info.compress_type = zipfile.ZIP_DEFLATED
-            mdx.writestr(info, data)
+            mdz.writestr(info, data)
 
     # Sanity-print structure
     print(f"Wrote: {out}")
     print(f"Size:  {out.stat().st_size} bytes")
-    with zipfile.ZipFile(out, "r") as mdx:
-        print(f"Entries ({len(mdx.namelist())}):")
-        for name in mdx.namelist():
-            info = mdx.getinfo(name)
+    with zipfile.ZipFile(out, "r") as mdz:
+        print(f"Entries ({len(mdz.namelist())}):")
+        for name in mdz.namelist():
+            info = mdz.getinfo(name)
             print(f"  {info.file_size:>8}  {name}")
 
 

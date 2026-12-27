@@ -114,7 +114,7 @@ def check_markdown(md: str, manifest: dict) -> list[dict]:
 
 def default_manifest() -> dict:
     return {
-        "mdx_version": "2.0.0",
+        "mdz_version": "2.0.0",
         "document": {
             "id": "00000000-0000-4000-8000-000000000000",
             "title": "Fixture",

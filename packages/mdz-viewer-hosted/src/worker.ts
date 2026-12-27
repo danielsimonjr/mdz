@@ -6,6 +6,8 @@
  *   GET /?url=<archive>     → HTML shell that loads the web-component viewer
  *                             and passes the archive URL to it
  *   GET /embed.html         → minimal embeddable shell (no chrome)
+ *   GET /viewer.js          → self-contained module from the ASSETS binding
+ *   GET /web/*.js           → browser entry and on-demand dependencies
  *   GET /robots.txt         → allow crawling of the landing page only
  *
  * Security posture (implements ROADMAP Phase 3.1 CSP profile):
@@ -31,13 +33,20 @@
 /// <reference types="@cloudflare/workers-types" />
 
 interface Env {
-  // Reserved for future KV bindings (signer-key cache, rate-limit counters)
-  // — none used in the 0.1 alpha.
+  ASSETS: Fetcher;
+  COVER_IMAGES?: Record<string, string>;
+}
+
+/** Only trusted deployment configuration may select social preview images. */
+function coverFor(archive: string | null, covers: Env["COVER_IMAGES"]): string | undefined {
+  if (!archive || !covers || !Object.hasOwn(covers, archive)) return;
+  const image = covers[archive];
+  if (typeof image === "string" && isSafeUrl(image)) return image;
 }
 
 /**
  * Build the CSP header for a single response, embedding the
- * per-request `nonce`. The bootstrap `<script type="module">` tag in
+ * per-request `nonce`. The external `<script type="module">` tag in
  * `baseShell` carries the same nonce; the browser then rejects any
  * other inline script — exactly the protection `'unsafe-inline'`
  * couldn't give us. Dropping `'unsafe-inline'` was the whole point of
@@ -109,7 +118,7 @@ function commonHeaders(nonce: string | null): Record<string, string> {
 }
 
 export default {
-  async fetch(request: Request, _env: Env, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
     if (request.method === "OPTIONS") {
@@ -120,16 +129,27 @@ export default {
       return text("Method not allowed", 405);
     }
 
-    // One nonce per request — never share across requests, never share
-    // across responses.
+    // Mint a fresh nonce for each generated HTML response.
     const nonce = newNonce();
+
+    // Forward only the offline module or generated web modules. Discard
+    // any query string, credentials and cookies from the incoming request.
+    if (url.pathname === "/viewer.js" || /^\/web\/[\w-]+\.js$/.test(url.pathname)) {
+      const asset = await env.ASSETS.fetch(new URL(url.pathname, url.origin), { method: request.method });
+      if (asset.status !== 200) return text("Viewer bundle unavailable", 503);
+      const headers = new Headers(asset.headers);
+      headers.set("Content-Type", "text/javascript; charset=utf-8");
+      headers.set("X-Content-Type-Options", "nosniff");
+      headers.set("Cache-Control", "no-cache");
+      return new Response(request.method === "HEAD" ? null : asset.body, { headers });
+    }
 
     switch (url.pathname) {
       case "/":
       case "/index.html":
-        return html(renderIndexPage(url, nonce), 200, url, nonce);
+        return html(renderIndexPage(url, nonce, env.COVER_IMAGES), 200, url, nonce);
       case "/embed.html":
-        return html(renderEmbedPage(url, nonce), 200, url, nonce);
+        return html(renderEmbedPage(url, nonce, env.COVER_IMAGES), 200, url, nonce);
       case "/robots.txt":
         return text(
           [
@@ -184,11 +204,7 @@ export function html(
       "Cache-Control": url ? cacheControlFor(url) : "public, max-age=300, stale-while-revalidate=86400",
       // Vary on Accept so a future JSON variant of the same URL
       // doesn't share a cache slot with the HTML.
-      // Also vary on the body's CSP nonce — without this, a CDN edge
-      // could replay an HTML response (with one nonce) against a CSP
-      // header (with a fresher nonce) and break the page. Cloudflare
-      // caches by URL by default; HTML responses are private (max-age
-      // 300, not s-maxage), so this is belt-and-suspenders.
+      // Cache the body together with its original nonce-bearing CSP.
       "Vary": "Accept",
     },
   });
@@ -218,15 +234,19 @@ export function text(body: string, status = 200, contentType = "text/plain; char
  * preview snapshots.
  */
 function canonicalUrl(url: URL, safeArchiveUrl: string | null): string {
-  if (safeArchiveUrl) return url.toString();
+  if (safeArchiveUrl) {
+    const canonical = new URL(url.pathname, url.origin);
+    canonical.searchParams.set("url", safeArchiveUrl);
+    return canonical.toString();
+  }
   // The `url` param is either absent or refused; emit a canonical
   // pointing at the bare path with no query.
   return `${url.origin}${url.pathname}`;
 }
 
-function renderIndexPage(url: URL, nonce: string): string {
+function renderIndexPage(url: URL, nonce: string, covers: Env["COVER_IMAGES"]): string {
   const archiveUrl = url.searchParams.get("url");
-  // Only accept http(s) URLs — disallow `javascript:`, `file:`, `data:` etc.
+  // Only accept HTTPS URLs — disallow `javascript:`, `file:`, `data:` etc.
   // The viewer's sanitizer also rejects these, but refusing at the Worker
   // means we never serve a page that links to a dangerous URL.
   const safeUrl = isSafeUrl(archiveUrl) ? archiveUrl : null;
@@ -237,12 +257,13 @@ function renderIndexPage(url: URL, nonce: string): string {
       : "MDZ Viewer — drop an archive to render",
     body: safeUrl ? renderViewerBody(safeUrl) : renderLandingBody(nonce),
     archiveUrl: safeUrl,
+    cover: coverFor(safeUrl, covers),
     canonical: canonicalUrl(url, safeUrl),
     nonce,
   });
 }
 
-function renderEmbedPage(url: URL, nonce: string): string {
+function renderEmbedPage(url: URL, nonce: string, covers: Env["COVER_IMAGES"]): string {
   const archiveUrl = url.searchParams.get("url");
   const safeUrl = isSafeUrl(archiveUrl) ? archiveUrl : null;
   if (!safeUrl) {
@@ -258,6 +279,7 @@ function renderEmbedPage(url: URL, nonce: string): string {
     title: "MDZ Embed",
     body: `<mdz-viewer src="${escapeHtml(safeUrl)}" theme="auto"></mdz-viewer>`,
     archiveUrl: safeUrl,
+    cover: coverFor(safeUrl, covers),
     canonical: canonicalUrl(url, safeUrl),
     nonce,
   });
@@ -267,8 +289,8 @@ function renderLandingBody(nonce: string): string {
   return `
   <header>
     <h1>MDZ Viewer</h1>
-    <p>Render any <strong>MDZ</strong> (or legacy <strong>.mdx</strong>) archive at a URL.
-    Free, no sign-up. Archives never transit our servers.</p>
+    <p>Render any <strong>MDZ</strong> archive at a URL.
+    Links must use HTTPS and allow cross-origin reads. Local files stay in your browser.</p>
   </header>
   <main>
     <form id="load-form">
@@ -278,6 +300,11 @@ function renderLandingBody(nonce: string): string {
              autocomplete="off"/>
       <button type="submit">Render</button>
     </form>
+    <div id="drop-zone">
+      <label for="archive">Drop an MDZ file here or choose a local file</label>
+      <input id="archive" type="file" accept=".mdz,.mdx"/>
+    </div>
+    <mdz-viewer hidden theme="auto"></mdz-viewer>
     <details>
       <summary>Or paste an archive URL into the address bar:</summary>
       <code>view.mdz-format.org?url=&lt;your-archive-url&gt;</code>
@@ -295,11 +322,19 @@ function renderLandingBody(nonce: string): string {
     packages/mdz-viewer-hosted</a>. MIT-licensed.</small></p>
   </footer>
   <script nonce="${nonce}">
-    document.getElementById('load-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const u = document.getElementById('url').value.trim();
-      if (!u) return;
-      location.search = '?url=' + encodeURIComponent(u);
+    const picker = document.getElementById('archive');
+    const viewer = document.querySelector('mdz-viewer');
+    async function openLocal(file) {
+      if (!file) return;
+      await customElements.whenDefined('mdz-viewer');
+      viewer.hidden = false;
+      await viewer.setArchive(file);
+    }
+    picker.addEventListener('change', () => openLocal(picker.files[0]));
+    document.addEventListener('dragover', event => event.preventDefault());
+    document.addEventListener('drop', event => {
+      event.preventDefault();
+      openLocal(event.dataTransfer.files[0]);
     });
   </script>`;
 }
@@ -319,6 +354,7 @@ interface ShellOptions {
   /** Archive URL the page is rendering, if any. Used for OG / Twitter
    *  card meta so a paste into Slack/Twitter/etc. shows useful preview. */
   archiveUrl?: string | null;
+  cover?: string;
   /** Canonical URL for this page (the request URL). */
   canonical?: string | null;
   /** Per-request CSP nonce. Embedded on every inline `<script>` tag
@@ -327,21 +363,19 @@ interface ShellOptions {
 }
 
 function baseShell(opts: ShellOptions): string {
-  const { title, body, archiveUrl, canonical, nonce } = opts;
+  const { title, body, archiveUrl, canonical, nonce, cover } = opts;
   const description = archiveUrl
     ? `View MDZ archive ${archiveUrl} — rendered live in your browser, no download required.`
     : "Render MDZ (Markdown Zipped Container) archives in the browser. Free, stateless, open-source.";
-  // OG / Twitter card meta — covers the "shareable URL" Phase 2.2
-  // deliverable. Image is a static SVG hosted alongside the worker;
-  // a per-archive cover-image extraction is a follow-up that requires
-  // fetching + parsing the manifest at preview time.
   const ogMeta = [
     `<meta property="og:type" content="article"/>`,
     `<meta property="og:title" content="${escapeHtml(title)}"/>`,
     `<meta property="og:description" content="${escapeHtml(description)}"/>`,
     `<meta property="og:site_name" content="MDZ Viewer"/>`,
     canonical ? `<meta property="og:url" content="${escapeHtml(canonical)}"/>` : "",
-    `<meta name="twitter:card" content="summary"/>`,
+    cover ? `<meta property="og:image" content="${escapeHtml(cover)}"/>` : "",
+    cover ? `<meta name="twitter:image" content="${escapeHtml(cover)}"/>` : "",
+    `<meta name="twitter:card" content="${cover ? "summary_large_image" : "summary"}"/>`,
     `<meta name="twitter:title" content="${escapeHtml(title)}"/>`,
     `<meta name="twitter:description" content="${escapeHtml(description)}"/>`,
   ].filter(Boolean).join("\n  ");
@@ -367,7 +401,11 @@ function baseShell(opts: ShellOptions): string {
       max-width: 42rem; margin: 0 auto; padding: 1.5rem;
     }
     form { display: flex; gap: 0.5rem; margin: 1rem 0; }
-    label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    #drop-zone { display: grid; gap: .75rem; padding: 1.25rem; margin-block: 1rem;
+                 border: 2px dashed currentColor; border-radius: .5rem; }
+    input { min-width: 0; max-width: 100%; }
+    mdz-viewer[hidden] { display: none; }
+    form label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
             overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
     input[type="url"] { flex: 1; padding: 0.5rem; font-size: 1rem; border: 1px solid #ccc;
                        border-radius: 4px; }
@@ -382,21 +420,7 @@ function baseShell(opts: ShellOptions): string {
       code { background: #222; }
     }
   </style>
-  <!--
-    The viewer ships as /index.js — a Cloudflare Assets binding
-    (configured in wrangler.toml's [assets] block) that serves
-    the package's compiled entry point. "npm run build" in
-    packages/mdz-viewer/ emits dist/index.js (matches the
-    package.json "main" field); wrangler serves it at the
-    binding's root.
-
-    The script-tag below imports the entry-point side-effect
-    (registering the <mdz-viewer> custom element); subsequent
-    use of <mdz-viewer> in markup just works.
-  -->
-  <script type="module" nonce="${nonce}">
-    import '/index.js';
-  </script>
+  <script type="module" nonce="${nonce}" src="/web/viewer.js"></script>
 </head>
 <body>
 ${body}
@@ -425,7 +449,7 @@ export function isSafeUrl(raw: string | null): raw is string {
   // fetching http:// archives anyway; accepting http: here would silently
   // fail at fetch time with an opaque error. Reject upfront with a clean
   // message instead.
-  return parsed.protocol === "https:";
+  return parsed.protocol === "https:" && !parsed.username && !parsed.password;
 }
 
 export function escapeHtml(s: string): string {

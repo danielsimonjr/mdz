@@ -14,6 +14,7 @@ import {
   buildThreads,
   findTrustWarnings,
   createAnnotation,
+  selectionTarget,
   filterAnnotationsForRole,
   DEFAULT_ANNOTATION_CONTEXT,
   type Annotation,
@@ -359,5 +360,22 @@ describe("filterAnnotationsForRole", () => {
     const before = all.length;
     filterAnnotationsForRole(all, "public");
     expect(all.length).toBe(before);
+  });
+});
+
+describe("selectionTarget", () => {
+  it("keeps the selected occurrence and Unicode context in an entry-point quote", () => {
+    const prefix = "😀".repeat(40);
+    const text = prefix + "quote\nthen quote";
+    expect(selectionTarget("chapters/main.md", text, prefix.length, prefix.length + 5)).toEqual({
+      source: "chapters/main.md",
+      selector: { type: "TextQuoteSelector", exact: "quote", prefix: "😀".repeat(32), suffix: "\nthen quote" },
+    });
+  });
+
+  it("rejects blank, empty and invalid ranges", () => {
+    for (const [from, to] of [[0, 0], [1, 2], [-1, 1], [0, 4], [2, 1]]) {
+      expect(selectionTarget("document.md", "a b", from, to)).toBeNull();
+    }
   });
 });

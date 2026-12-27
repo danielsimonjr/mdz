@@ -23,6 +23,8 @@
 'use strict';
 
 import fs from 'fs';
+import { requireEditable } from '../lib/archive-output.js';
+import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import chalk from 'chalk';
 import AdmZip from 'adm-zip';
@@ -38,13 +40,25 @@ import {
 
 const INDEX_PATH = 'history/snapshots/index.json';
 
-function loadArchive(file) {
+function loadArchive(file, editing = false) {
   const filePath = path.resolve(file);
   if (!fs.existsSync(filePath)) {
     console.error(chalk.red(`File not found: ${filePath}`));
     process.exit(1);
   }
-  return { filePath, zip: new AdmZip(filePath) };
+  const zip = new AdmZip(filePath, { noSort: true });
+  const data = readEntryText(zip, 'manifest.json');
+  const raw = data === null ? null : JSON.parse(data);
+  const manifest = raw === null ? null : canonicalManifest(raw);
+  if (editing) {
+    try {
+      requireEditable(filePath, raw);
+    } catch (error) {
+      console.error(chalk.red(error.message));
+      process.exit(1);
+    }
+  }
+  return { filePath, zip, manifest };
 }
 
 function readEntryText(zip, entryPath) {
@@ -110,7 +124,7 @@ function viewSubcommand(file, version) {
  *
  * `--with-manifest` writes the manifest alongside the content
  * file (`<outfile>` for content + `<outfile>.manifest.json` for
- * the manifest, with `mdx_version` carried through and
+ * the manifest, with `mdz_version` carried through and
  * `document.modified` set to the snapshot's reconstruction time
  * if the source manifest doesn't pin one for this version).
  */
@@ -119,7 +133,7 @@ function exportSubcommand(file, version, options) {
     console.error(chalk.red('--output / -o is required (the path to write the reconstructed content)'));
     process.exit(1);
   }
-  const { zip } = loadArchive(file);
+  const { zip, manifest } = loadArchive(file);
   const index = loadIndex(zip);
   if (!index) {
     console.error(chalk.red('Archive does not declare delta-snapshots-v1; no history/snapshots/index.json found.'));
@@ -141,16 +155,14 @@ function exportSubcommand(file, version, options) {
 
   if (options.withManifest) {
     // Project the archive's manifest down to a version-specific
-    // shape: same mdx_version + document.id, but document.modified
+    // shape: same mdz_version + document.id, but document.modified
     // pinned to "now" (the moment the snapshot was extracted) and
     // document.title suffixed with the version tag so a downstream
     // reader can tell which slice this is.
-    const manifestEntry = zip.getEntry('manifest.json');
-    if (!manifestEntry) {
+    if (!manifest) {
       console.error(chalk.yellow('  (manifest.json missing from archive — skipping --with-manifest)'));
       return;
     }
-    const manifest = JSON.parse(manifestEntry.getData().toString('utf-8'));
     const projected = {
       ...manifest,
       document: {
@@ -194,7 +206,7 @@ function createSubcommand(file, options) {
     console.error(chalk.red('--version is required (the version label this snapshot will receive)'));
     process.exit(1);
   }
-  const { filePath, zip } = loadArchive(file);
+  const { filePath, zip } = loadArchive(file, true);
   const index = loadIndex(zip);
   const docContent = readEntryText(zip, 'document.md');
   if (docContent == null) {

@@ -1,28 +1,36 @@
-/**
- * Phase 2.3a.7 baseline: per-cell ▶ Run button (Phase 2.3b.1.3) and
- * the Pyodide CDN bootstrap (Phase 2.3b.1.1–2).
- *
- * Pyodide loads from cdn.jsdelivr.net the first time a cell runs; the
- * CSP relaxation that allows that fetch is asserted in the unit suite
- * (`test/python-kernel.test.ts`). The e2e equivalent watches the user
- * journey: open an archive containing a Python cell, click ▶, wait
- * for the output to render in the preview pane.
- *
- * `.skip`-marked: requires (a) the fixture archive from
- * `open-save-roundtrip.spec.ts`, and (b) a network-allow flag for the
- * CI runner. Both arrive with Phase 2.3a.7.1.
- */
+import { createRequire } from "node:module";
+import { test, expect, openSample } from "./fixtures/electron-app.js";
 
-import { test, expect } from "./fixtures/electron-app.js";
+const require = createRequire(import.meta.url);
+const cdn = "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/**";
 
-test.describe("per-cell run + Pyodide", () => {
-  test.skip("clicking ▶ on a Python cell renders the output", async ({ page }) => {
-    void page;
-    expect(true).toBe(true);
+test.beforeEach(async ({ app, page }) => openSample(app, page));
+
+test("running a Python cell writes its output to the document and preview", async ({ page }) => {
+  // Exercise the actual pinned interpreter without a network dependency.
+  await page.route(cdn, async route => {
+    const file = new URL(route.request().url()).pathname.split("/").pop()!;
+    if (!["pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm", "pyodide-lock.json", "python_stdlib.zip"].includes(file)) {
+      await route.abort();
+      return;
+    }
+    await route.fulfill({
+      path: require.resolve(`pyodide/${file}`),
+      headers: { "access-control-allow-origin": "*" },
+    });
   });
+  await page.getByRole("button", { name: "Run cell 1" }).click();
+  await expect(page.locator("#title")).toHaveText("Cell 1: ok", { timeout: 20_000 });
+  await expect(page.locator(".cm-content")).toContainText("::output{type=stdout}");
+  await expect(page.locator(".mdz-output-stdout")).toHaveText("hello from the fixture");
+});
 
-  test.skip("Pyodide CDN load completes within the configured budget", async ({ page }) => {
-    void page;
-    expect(true).toBe(true);
-  });
+test("a failed Python download leaves the cell runnable and the source intact", async ({ page }) => {
+  await page.route(cdn, route => route.abort());
+  const before = await page.locator(".cm-content").textContent();
+  const button = page.getByRole("button", { name: "Run cell 1" });
+  await button.click();
+  await expect(page.locator("#title")).toContainText("Cell 1 failed: failed to load Pyodide");
+  await expect(button).toBeEnabled();
+  expect(await page.locator(".cm-content").textContent()).toBe(before);
 });

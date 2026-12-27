@@ -6,7 +6,7 @@ executable code cells, data, figures, citations, multi-signature
 provenance, and accessibility metadata.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Specification](https://img.shields.io/badge/Spec-v2.0.0--Draft-orange.svg)](spec/MDX_FORMAT_SPECIFICATION_v2.0.md)
+[![Specification](https://img.shields.io/badge/Spec-v2.0.0--Draft-orange.svg)](spec/MDZ_FORMAT_SPECIFICATION_v2.0.md)
 
 > **STATUS: experimental research project.** The tooling targets
 > professional-grade UX (polished, keyboard-first, accessible, fast). The
@@ -16,14 +16,8 @@ provenance, and accessibility metadata.
 > [ROADMAP.md](ROADMAP.md) for current phase and [docs/FUNDING.md](docs/FUNDING.md)
 > for resourcing status.
 
-> **Naming.** This project was renamed from **MDX** to **MDZ** on
-> 2026-04-24 because "MDX" collides with the React ecosystem's Markdown+JSX
-> format. The file extension `.mdx` and MIME type
-> `application/vnd.mdx-container+zip` remain accepted by readers as legacy
-> aliases through 2027-01-01. New archives should use `.mdz` and
-> `application/vnd.mdz-container+zip`. **Both MIME types are proposed —
-> neither is IANA-registered yet.** Registration is planned once the
-> specification leaves draft status.
+> New archives use `.mdz` and `mdz_version`. See the
+> [reader compatibility rules](spec/compatibility.md) for earlier archives.
 
 ## What MDZ is for
 
@@ -58,7 +52,7 @@ Stencila.
 - **Graceful degradation** — any ZIP tool extracts contents; any Markdown
   reader reads the prose; cells and outputs layer on top.
 
-### What's New in v2.0 (still named `mdx_version` in manifests for compatibility)
+### What's New in v2.0
 
 Ten capability additions, each backward-compatible with v1.1:
 
@@ -75,15 +69,15 @@ Ten capability additions, each backward-compatible with v1.1:
 
 All v1.1 features (alignment, block attributes, container blocks, directive
 containers) continue to work unchanged. See
-[`spec/MDX_FORMAT_SPECIFICATION_v2.0.md`](spec/MDX_FORMAT_SPECIFICATION_v2.0.md)
+[`spec/MDZ_FORMAT_SPECIFICATION_v2.0.md`](spec/MDZ_FORMAT_SPECIFICATION_v2.0.md)
 for full details and
-[`spec/MDX_FORMAT_SPECIFICATION_v1.1.md`](spec/MDX_FORMAT_SPECIFICATION_v1.1.md)
+[`spec/MDZ_FORMAT_SPECIFICATION_v1.1.md`](spec/MDZ_FORMAT_SPECIFICATION_v1.1.md)
 for the v1.1 baseline.
 
 ## File Structure
 
 ```
-document.mdx (ZIP container)
+document.mdz (ZIP container)
 ├── manifest.json           # Document metadata and asset inventory
 ├── document.md             # Primary Markdown content
 ├── assets/                 # Embedded media
@@ -111,7 +105,7 @@ from datetime import datetime, timezone
 
 timestamp = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 manifest = {
-    "mdx_version": "2.0.0",
+    "mdz_version": "2.0.0",
     "document": {
         "id": str(uuid.uuid4()),     # UUID v4 required
         "title": "My Document",
@@ -131,7 +125,7 @@ with zipfile.ZipFile('my-document.mdz', 'w', zipfile.ZIP_DEFLATED) as out:
 ### Creating an MDZ Document (TypeScript)
 
 ```typescript
-import { MDZDocument } from './implementations/typescript/mdx_format';
+import { MDZDocument } from './implementations/typescript/mdz_format';
 
 const doc = MDZDocument.create("My Document", {
   author: { name: "Your Name", email: "you@example.com" }
@@ -141,30 +135,36 @@ await doc.addImage(imageData, "figure.png", { altText: "A figure" });
 const blob = await doc.save();      // produces .mdz bytes
 ```
 
-> The TypeScript class is `MDZDocument`; `MDXDocument` is a
-> deprecated alias retained through 2027-01-01 for legacy callers.
-
 ### Reading an MDZ Document
 
 ```typescript
-const doc = await MDZDocument.open(fileData);   // accepts .mdz or .mdx
+const doc = await MDZDocument.open(fileData);
 console.log(doc.title);
 console.log(doc.getContent());
 ```
 
+## Tools for authors and implementers
+
+- [Versioned specifications and schemas](spec/README.md)
+- [Archive readers](bindings/README.md) and [viewer demo](packages/mdz-viewer/README.md)
+- [Overleaf transfer](integrations/overleaf/README.md), [Zotero references](integrations/zotero/README.md)
+  and [arXiv submission bundles](integrations/arxiv/README.md)
+- [Corpus conversion and measurements](tools/corpus-fetcher/README.md)
+- [Accessibility tests and report](tests/accessibility/README.md)
+
 ## Repository Structure
 
 ```
-mdx/                                # repo root (directory rename to mdz/ deferred — see CLAUDE.md)
+mdz/                                # repository root
 ├── spec/                          # Specification + grammar + profiles + extensions
 ├── docs/                          # POSITIONING / FUNDING / SUPPORT_MATRIX / governance / proposals
 ├── implementations/               # TypeScript + Python reference impls
-├── cli/                           # `mdz` / `mdx` Node.js command-line tool
+├── cli/                           # `mdz` Bun command-line tool
 ├── packages/                      # mdz-viewer web component + mdz-viewer-hosted worker
 ├── editor-desktop/                # Phase 2.3 Electron editor + Phase 2.3a.7 e2e suite
 ├── browser-extension/             # Phase 2.5 cross-browser MV3 extension
-├── bindings/rust/                 # Phase 4.1 Rust binding (read + verify)
-├── integrations/                  # Phase 4.2 Pandoc + VS Code hooks
+├── bindings/                      # Rust, Swift, Kotlin and Go readers
+├── integrations/                  # Pandoc, VS Code, Zotero, Overleaf and arXiv
 ├── tools/corpus-fetcher/          # Phase 4.3 arXiv corpus tooling
 ├── tree-sitter-mdz/               # alpha grammar
 ├── examples/                      # v1, v1.1, v2 example archives
@@ -182,18 +182,13 @@ sub-package layouts, and the v1.x/v2.0 source files inside
 ## Specification
 
 The complete specification is available at:
-- **v2.0** (Current): [spec/MDX_FORMAT_SPECIFICATION_v2.0.md](spec/MDX_FORMAT_SPECIFICATION_v2.0.md)
-- **v1.1** (Predecessor): [spec/MDX_FORMAT_SPECIFICATION_v1.1.md](spec/MDX_FORMAT_SPECIFICATION_v1.1.md)
-- **v1.0**: [spec/MDX_FORMAT_SPECIFICATION.md](spec/MDX_FORMAT_SPECIFICATION.md)
+- **v2.0** (Current): [spec/MDZ_FORMAT_SPECIFICATION_v2.0.md](spec/MDZ_FORMAT_SPECIFICATION_v2.0.md)
+- **v1.1** (Predecessor): [spec/MDZ_FORMAT_SPECIFICATION_v1.1.md](spec/MDZ_FORMAT_SPECIFICATION_v1.1.md)
+- **v1.0**: [spec/MDZ_FORMAT_SPECIFICATION.md](spec/MDZ_FORMAT_SPECIFICATION.md)
 
 **Current Version:** 2.0.0 (Draft)
 
-**File Extensions:** `.mdz` (primary, write new archives with this);
-`.mdx` is accepted by readers as a legacy alias through 2027-01-01.
-
-**MIME Types:** `application/vnd.mdz-container+zip` (primary);
-`application/vnd.mdx-container+zip` (legacy alias, same window).
-Both are proposed — neither is IANA-registered yet.
+Use `.mdz` and the proposed media type `application/vnd.mdz-container+zip`.
 
 **JSON Schema:**
 [`spec/manifest-v2.schema.json`](spec/manifest-v2.schema.json) (v2.0),
@@ -220,7 +215,7 @@ Validate with `mdz validate <file> --profile <id>`.
 
 ## Extended Markdown Syntax
 
-MDX supports CommonMark 0.31+ with extensions:
+MDZ supports CommonMark 0.31+ with extensions:
 
 ```markdown
 <!-- Standard Markdown for images -->
@@ -250,16 +245,16 @@ All content in this container is centered.
 
 ### Command-Line Interface (CLI)
 
-A Node.js CLI tool for working with MDX files. Build a standalone executable or run directly with Node.
+Run the MDZ CLI with Bun or build a standalone executable.
 
 **Installation:**
 ```bash
+bun install --frozen-lockfile
 cd cli
-npm install
+bun run src/index.ts --help
 ```
 
-**Commands** (the binary ships as both `mdz` and `mdx` for the
-2027-01-01 backward-compat window — examples lead with `mdz`):
+**Commands**
 
 ```bash
 # View — open in browser with full rendering
@@ -351,8 +346,8 @@ caching, and a delta-snapshots-v1 reader. Hosted at
 MV3 cross-browser (Chrome / Firefox / Edge / Brave) extension at
 `browser-extension/`. Detects MDZ archives in tabs and renders
 them inline. Reproducible-build CI gate compares two sequential
-zips byte-for-byte. Real icon artwork + addon-store submissions
-are external-action items.
+ZIPs byte-for-byte. The package includes a standalone viewer and
+sized icons. Store review and publication remain pending.
 
 ### Legacy demos (pre-Phase-2, reference only)
 
@@ -376,7 +371,7 @@ This project is licensed under the MIT License - see [LICENSE](LICENSE) for deta
 
 ## Acknowledgments
 
-MDX builds on established standards:
+MDZ builds on established standards:
 - [CommonMark](https://commonmark.org/) - Markdown specification
 - [W3C Web Annotation](https://www.w3.org/TR/annotation-model/) - Annotation format
 - [glTF](https://www.khronos.org/gltf/) - 3D model format

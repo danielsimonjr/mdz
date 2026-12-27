@@ -1,53 +1,70 @@
-# MDX CLI
+# MDZ CLI
 
-Command-line tool for working with MDX (Markdown eXtended Container) files.
+Command-line tool for working with MDZ (Markdown Zipped Container) files.
 
 ## Installation
 
 ```bash
 cd cli
-npm install
+bun install
 ```
+
+## Save a legacy archive as MDZ
+
+Legacy inputs are read-only. Create a new copy before editing or adding a
+snapshot. The source stays unchanged. Choose a fresh filename for each
+conversion, creation or import.
+
+```bash
+mdz convert old.mdx -o revised.mdz
+mdz edit revised.mdz
+```
+
+Conversion changes the legacy manifest version key without upgrading the
+declared format version. Older URI fields, resource identifiers and links
+remain verbatim. Review them before distributing the copy. For archives
+with embedded or detached signatures or a manifest checksum, reissue the
+archive in its authoring tool instead of converting it.
 
 ## Usage
 
 ```bash
 # Show help
-node src/index.js --help
+bun src/index.ts --help
 
 # Or if installed globally
-mdx --help
+mdz --help
 ```
 
 ## Commands
 
 ### View - Open in Browser
 ```bash
-mdx view document.mdx
-mdx v document.mdx -p 8080  # Custom port
+mdz view document.mdz
+mdz v document.mdz -p 8080  # Custom port
 ```
-Opens the MDX document in a web browser with full rendering.
+Opens the MDZ document in a web browser with full rendering.
 
 ### Extract - Extract Contents
 ```bash
-mdx extract document.mdx
-mdx x document.mdx ./output -f  # Custom output, force overwrite
+mdz extract document.mdz
+mdz x document.mdz ./output -f  # Custom output, force overwrite
 ```
-Extracts the MDX archive contents to a folder for inspection.
+Extracts the MDZ archive contents to a folder for inspection.
 
 ### Info - Display Information
 ```bash
-mdx info document.mdx
-mdx i document.mdx -c  # Show content
-mdx i document.mdx -m  # Show manifest
-mdx i document.mdx -a  # Show asset details
+mdz info document.mdz
+mdz i document.mdz -c  # Show content
+mdz i document.mdz -m  # Show manifest
+mdz i document.mdz -a  # Show asset details
 ```
 Displays document metadata, authors, assets, and features in the terminal.
 
 ### Edit - Interactive Editor
 ```bash
-mdx edit document.mdx
-mdx e document.mdx
+mdz edit document.mdz
+mdz e document.mdz
 ```
 Opens an interactive editor to modify:
 - Document metadata (title, description, version)
@@ -58,10 +75,10 @@ Opens an interactive editor to modify:
 
 ### Create - New Document
 ```bash
-mdx create
-mdx c "My Document" -t article -o my-doc.mdx
+mdz create
+mdz c "My Document" -t article -o my-doc.mdz
 ```
-Creates a new MDX document with templates:
+Creates a new MDZ document with templates:
 - `blank` - Empty document
 - `article` - Blog post structure
 - `report` - Business report
@@ -69,10 +86,10 @@ Creates a new MDX document with templates:
 
 ### Validate - Validate Structure
 ```bash
-mdx validate document.mdx
-mdx val document.mdx -v  # Verbose output
+mdz validate document.mdz
+mdz val document.mdz -v  # Verbose output
 ```
-Validates the MDX document structure and manifest, checking for:
+Validates the MDZ document structure and manifest, checking for:
 - Required files (manifest.json, entry point)
 - Manifest schema compliance
 - Asset inventory correctness
@@ -84,8 +101,8 @@ Returns exit code 1 if validation fails (useful for CI/CD).
 ## Building Executable
 
 ```bash
-npm run build          # Windows x64
-npm run build:all      # All platforms
+bun run build          # Windows x64
+bun run build:all      # All platforms
 ```
 
 Creates standalone executables in `dist/` folder.

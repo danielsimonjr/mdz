@@ -1,10 +1,10 @@
-# MDX Viewer Chrome Extension
+# MDZ Viewer Chrome Extension
 
-A Chrome extension for viewing MDX (Markdown eXtended Container) files directly in the browser.
+A Chrome extension for viewing MDZ (Markdown Zipped Container) files directly in the browser.
 
 ## Features
 
-- Open and view MDX documents
+- Open and view MDZ documents
 - Drag-and-drop file loading
 - Document outline navigation
 - Asset preview and download
@@ -46,19 +46,19 @@ You can create icons from the SVG logo or use any image editor.
 2. Enable "Developer mode" (toggle in top right)
 3. Click "Load unpacked"
 4. Select the `chrome-extension` folder
-5. The MDX Viewer icon should appear in your toolbar
+5. The MDZ Viewer icon should appear in your toolbar
 
 ## Usage
 
 ### Opening Files
 
 **Method 1: Popup**
-1. Click the MDX Viewer icon in toolbar
-2. Click "Open MDX Viewer" or "Open File..."
+1. Click the MDZ Viewer icon in toolbar
+2. Click "Open MDZ Viewer" or "Open File..."
 
 **Method 2: Drag & Drop**
 1. Open the viewer page
-2. Drag an MDX file onto the window
+2. Drag an MDZ file onto the window
 
 **Method 3: Keyboard**
 - `Ctrl+O` (or `Cmd+O` on Mac) to open file dialog
@@ -104,7 +104,7 @@ chrome-extension/
 
 1. Make changes to source files
 2. Go to `chrome://extensions`
-3. Click the refresh icon on the MDX Viewer card
+3. Click the refresh icon on the MDZ Viewer card
 4. Test changes in the viewer
 
 ### Debugging
@@ -121,8 +121,7 @@ chrome-extension/
 
 ## Supported File Types
 
-- `.mdx` - MDX Container files
-- `.mdxc` - MDX Container (alternate extension)
+- `.mdz` - MDZ Container files
 
 ## Browser Compatibility
 
@@ -131,4 +130,4 @@ chrome-extension/
 
 ## License
 
-MIT License - Same as MDX Format project
+MIT License - Same as MDZ Format project

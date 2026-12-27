@@ -1,24 +1,4 @@
-/**
- * Playwright fixture that boots the editor as an Electron app and
- * yields the first BrowserWindow page to the test (Phase 2.3a.7).
- *
- * Usage:
- *   import { test, expect } from "./fixtures/electron-app.js";
- *   test("smoke: window opens", async ({ page }) => {
- *     await expect(page).toHaveTitle(/MDZ Editor/);
- *   });
- *
- * Why a custom fixture instead of inline `_electron.launch()` calls:
- *   1. We need to skip the entire suite cleanly when Electron isn't
- *      installed (it's in `optionalDependencies`). Doing the
- *      availability probe once in a fixture prevents N copies of the
- *      same try/catch in every spec.
- *   2. The fixture also tears down via `app.close()` in `use`'s
- *      cleanup path so a failing test doesn't leak Electron processes.
- *   3. Future iterations will add IPC mocks here (dialog stubs,
- *      sandboxed userData dirs) so individual specs stay focused on
- *      assertions rather than setup.
- */
+/** Launch the built, sandboxed app in a fresh Playwright test directory. */
 
 import { test as base, _electron, expect, type ElectronApplication, type Page } from "@playwright/test";
 import { existsSync } from "node:fs";
@@ -40,36 +20,38 @@ type Fixtures = {
 };
 
 export const test = base.extend<Fixtures>({
-  app: async ({}, use) => {
+  app: async ({}, use, testInfo) => {
     const mainEntry = resolveMainEntry();
     if (!existsSync(mainEntry)) {
-      test.skip(
-        true,
-        `Electron main bundle not found at ${mainEntry}. Run \`npm run build\` ` +
-          `inside editor-desktop/ before invoking the e2e suite, or install ` +
-          `Electron with \`npm install --include=optional\` if it's missing.`,
-      );
+      throw new Error("Run bun run build inside editor-desktop before testing.");
     }
     const app = await _electron.launch({
-      args: [mainEntry],
+      args: [mainEntry, `--user-data-dir=${testInfo.outputPath("electron")}`],
       // Spec workflows shouldn't trigger the auto-updater network call.
       env: { ...process.env, MDZ_EDITOR_E2E: "1" },
     });
-    await use(app);
-    await app.close();
+    try {
+      await use(app);
+    } finally {
+      await app.close();
+    }
   },
   page: async ({ app }, use) => {
     const page = await app.firstWindow();
-    // Wait for the renderer's main entry to mount. The renderer sets
-    // `data-mdz-ready="1"` on <body> once initial wiring completes; if
-    // that attribute hasn't shipped yet, fall back to DOM-content-load.
-    try {
-      await page.waitForSelector("body[data-mdz-ready='1']", { timeout: 10_000 });
-    } catch {
-      await page.waitForLoadState("domcontentloaded");
-    }
+    // A failed preload can still leave the static HTML visible.
+    await page.waitForSelector("body[data-mdz-ready='1']", { timeout: 10_000 });
     await use(page);
   },
 });
 
 export { expect };
+
+/** Stub only the native chooser. The editor still opens and renders the actual archive. */
+export async function openSample(app: ElectronApplication, page: Page, file = join(__dirname, "sample.mdz")) {
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+  }, file);
+  await page.locator("#open-btn").click();
+  await expect(page.locator("#title")).toHaveText("E2E Sample Archive");
+  await expect(page.locator("#picker-cell")).toBeEnabled();
+}

@@ -84,7 +84,7 @@ function trustPill(
   const w = warnings.find((x) => x.annotationId === annotation.id);
   if (w) {
     const cls = w.severity === "error" ? "trust-error" : "trust-warning";
-    return `<span class="annotation-trust ${cls}" title="${escapeHtml(w.reason)}">${escapeHtml(w.severity)}</span>`;
+    return `<span class="annotation-trust ${cls}" title="${escapeHtml(w.reason)}">unverified</span>`;
   }
   if (verified) {
     return `<span class="annotation-trust trust-ok" title="signed">signed</span>`;

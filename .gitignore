@@ -55,7 +55,7 @@ memory.db-*
 .dropboxignore
 
 # Local generator output (CI regenerates; not source of truth)
-implementations/python/example-document.mdx
+implementations/python/example-document.mdz
 implementations/python/example-extracted/
 
 # TypeScript test infrastructure

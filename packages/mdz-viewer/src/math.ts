@@ -22,7 +22,7 @@
  * are responsible for `<link rel="stylesheet" href="katex.min.css">`.
  * Without the CSS, equations render as fallback text, still readable.
  *
- * Spec reference: `spec/MDX_FORMAT_SPECIFICATION_v2.0.md` §5.1
+ * Spec reference: `spec/MDZ_FORMAT_SPECIFICATION_v2.0.md` §5.1
  * (Markdown extensions including math).
  */
 
@@ -30,10 +30,7 @@ import katex from "katex";
 
 import { escapeHtml } from "./escape.js";
 
-/** Order matters: try `$$display$$` before single-`$` so we don't
- *  greedy-match `$$` as two adjacent inline spans. */
-const DISPLAY_MATH = /\$\$([\s\S]+?)\$\$/g;
-const INLINE_MATH = /(?<!\$)\$([^\n$]+?)\$(?!\$)/g;
+import { DISPLAY_MATH, INLINE_MATH } from "./math-patterns.js";
 
 /**
  * Pre-process LaTeX math in the source markdown. Runs after

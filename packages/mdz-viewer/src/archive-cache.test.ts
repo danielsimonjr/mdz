@@ -98,7 +98,7 @@ import { loadArchive } from "./archive.js";
 async function buildMdzBytes(title = "Cache Test"): Promise<Uint8Array> {
   const { zipSync } = await import("fflate");
   const manifest = {
-    mdx_version: "2.0.0",
+    mdz_version: "2.0.0",
     document: {
       id: "00000000-0000-0000-0000-000000000099",
       title,

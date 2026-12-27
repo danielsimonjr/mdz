@@ -28,15 +28,17 @@
 
 
 import fs from 'fs';
+import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import crypto from 'crypto';
 import AdmZip from 'adm-zip';     // read-only — input MDZ archive
 import yazl from 'yazl';          // write — output EPUB (explicit ordering + STORED control)
 import chalk from 'chalk';
 import ora from 'ora';
-import { marked } from 'marked';
+import { marked, type Token } from 'marked';
 
 const EPUB_MIMETYPE = 'application/epub+zip';
+const CHAPTER_BREAK = '<!-- mdz:chapter-break -->';
 
 async function exportEpub(inputPath, options) {
     const spinner = ora('Reading archive...').start();
@@ -54,7 +56,7 @@ async function exportEpub(inputPath, options) {
             spinner.fail(chalk.red('Not a valid MDZ archive (missing manifest.json)'));
             process.exit(2);
         }
-        const manifest = JSON.parse(manifestEntry.getData().toString('utf8'));
+        const manifest = canonicalManifest(JSON.parse(manifestEntry.getData().toString('utf8')));
 
         const entryPoint = (manifest.content && manifest.content.entry_point) || 'document.md';
         const contentEntry = entries.find((e) => e.entryName === entryPoint);
@@ -93,6 +95,53 @@ async function exportEpub(inputPath, options) {
     }
 }
 
+// Marked emits HTML void elements. EPUB content documents require XHTML.
+class XhtmlRenderer extends marked.Renderer {
+    hr() { return '<hr/>\n'; }
+    br() { return '<br/>'; }
+    image(href: string, title: string | null, text: string) {
+        return super.image(href, title, text).replace(/>$/, '/>');
+    }
+}
+
+function chapterHeading(tokens: Token[]): string {
+    const heading = tokens.find(token => token.type === 'heading');
+    if (heading?.type !== 'heading' || !heading.tokens) return '';
+    const parser = new marked.Parser();
+    // TextRenderer strips Markdown formatting but leaves inline HTML and
+    // escaped text. Decode once before the OPF/nav XML escaping pass.
+    return parser.parseInline(heading.tokens, parser.textRenderer)
+        .replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').trim();
+}
+
+export function renderChapters(markdown: string, title: string) {
+    // Split only on standalone top-level comments from import-epub. Marked
+    // keeps examples in code fences, lists and blockquotes inside their block.
+    const tokens = marked.lexer(preprocessLabeledDirectives(markdown));
+    const groups: Token[][] = [[]];
+    for (const token of tokens) {
+        if (token.type === 'html' && token.raw.trim() === CHAPTER_BREAK) {
+            groups.push([]);
+        } else {
+            groups[groups.length - 1].push(token);
+        }
+    }
+    const chapters = groups.filter(group => group.some(token => token.type !== 'space'));
+    if (!chapters.length) chapters.push([]);
+    return chapters.map((group, index) => {
+        // Never use author text or original EPUB paths as filenames or IDs.
+        const single = chapters.length === 1;
+        const id = single ? 'content' : `chapter-${index + 1}`;
+        return {
+            id,
+            file: `${id}.xhtml`,
+            title: single ? title : chapterHeading(group) || `Chapter ${index + 1}`,
+            bodyHtml: marked.parser(group, { renderer: new XhtmlRenderer() }),
+        };
+    });
+}
+
 async function buildEpub({ manifest, markdown, sourceZip, outPath }) {
     const doc = manifest.document || {};
     const uuid = doc.id || crypto.randomUUID();
@@ -101,13 +150,7 @@ async function buildEpub({ manifest, markdown, sourceZip, outPath }) {
     const authors = doc.authors || [];
     const modified = new Date().toISOString().replace(/\.\d{3}/, '');
 
-    // Pre-process labeled directives (::fig / ::eq / ::tab) so they
-    // emit XHTML elements that import-epub.js can pick back up as the
-    // same directives (Phase 4.6.8 symmetric round-trip rule). Without
-    // this pre-pass, marked treats `::fig{id=X}` as raw text and the
-    // round-trip drops the directive identity.
-    const preProcessed = preprocessLabeledDirectives(markdown);
-    const bodyHtml = marked.parse(preProcessed, { async: false });
+    const chapters = renderChapters(markdown, title);
 
     // EPUB OCF §4.3 requires three things of the mimetype entry:
     //   (1) FIRST in the ZIP central directory.
@@ -169,13 +212,15 @@ async function buildEpub({ manifest, markdown, sourceZip, outPath }) {
         copiedImagePaths.add(img.path);
     }
 
-    // Content document. Only rewrite paths for images that actually
+    // Content documents. Only rewrite paths for images that actually
     // made it into the EPUB (copiedImagePaths filter prevents dangling
     // ../Images/X.png references for images the manifest declared but
     // that are absent from the source ZIP).
     const imagesToRewrite = imgs.filter((img) => copiedImagePaths.has(img.path));
-    const xhtml = wrapXhtml({ title, language, bodyHtml, imageRewrite: imagesToRewrite });
-    out.addBuffer(Buffer.from(xhtml, 'utf8'), 'OPS/Text/content.xhtml');
+    for (const chapter of chapters) {
+        const xhtml = wrapXhtml({ title: chapter.title, language, bodyHtml: chapter.bodyHtml, imageRewrite: imagesToRewrite });
+        out.addBuffer(Buffer.from(xhtml, 'utf8'), `OPS/Text/${chapter.file}`);
+    }
 
     // OPF package document.
     out.addBuffer(
@@ -190,6 +235,7 @@ async function buildEpub({ manifest, markdown, sourceZip, outPath }) {
                 modified,
                 accessibility: doc.accessibility || null,
                 imageManifestItems,
+                chapters,
             }),
             'utf8',
         ),
@@ -197,7 +243,7 @@ async function buildEpub({ manifest, markdown, sourceZip, outPath }) {
     );
 
     // Navigation document (EPUB 3.3 replaces the NCX with XHTML nav).
-    out.addBuffer(Buffer.from(buildNav({ title, language }), 'utf8'), 'OPS/Text/nav.xhtml');
+    out.addBuffer(Buffer.from(buildNav({ title, language, chapters }), 'utf8'), 'OPS/Text/nav.xhtml');
 
     // Stream the assembled ZIP to disk. yazl flushes everything in the
     // order added when end() is called.
@@ -236,7 +282,7 @@ function wrapXhtml({ title, language, bodyHtml, imageRewrite }) {
     ].join('\n');
 }
 
-function buildOpf({ uuid, title, language, authors, license, keywords, modified, accessibility, imageManifestItems }) {
+function buildOpf({ uuid, title, language, authors, license, keywords, modified, accessibility, imageManifestItems, chapters }) {
     const creators = authors
         .map(
             (a, i) =>
@@ -298,12 +344,13 @@ function buildOpf({ uuid, title, language, authors, license, keywords, modified,
         a11yMeta,
         '  </metadata>',
         '  <manifest>',
-        '    <item id="content" href="Text/content.xhtml" media-type="application/xhtml+xml"/>',
+        ...chapters.map(chapter =>
+            `    <item id="${chapter.id}" href="Text/${chapter.file}" media-type="application/xhtml+xml"/>`),
         '    <item id="nav" href="Text/nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
         manifestImageEntries,
         '  </manifest>',
         '  <spine>',
-        '    <itemref idref="content"/>',
+        ...chapters.map(chapter => `    <itemref idref="${chapter.id}"/>`),
         '  </spine>',
         '</package>',
     ]
@@ -311,7 +358,7 @@ function buildOpf({ uuid, title, language, authors, license, keywords, modified,
         .join('\n');
 }
 
-function buildNav({ title, language }) {
+function buildNav({ title, language, chapters }) {
     return [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<!DOCTYPE html>',
@@ -324,7 +371,8 @@ function buildNav({ title, language }) {
         '    <nav epub:type="toc" id="toc">',
         '      <h1>Contents</h1>',
         '      <ol>',
-        `        <li><a href="content.xhtml">${escapeXml(title)}</a></li>`,
+        ...chapters.map(chapter =>
+            `        <li><a href="${chapter.file}">${escapeXml(chapter.title)}</a></li>`),
         '      </ol>',
         '    </nav>',
         '  </body>',
@@ -369,6 +417,9 @@ function preprocessLabeledDirectives(markdown) {
             stack.push(kind);
             continue;
         }
+        // Splitting inside a labeled block would leave unmatched XHTML
+        // tags in two content documents. Ignore misplaced boundaries.
+        if (stack.length && line.trim() === CHAPTER_BREAK) continue;
         if (line.trim() === ':::' && stack.length > 0) {
             const kind = stack.pop();
             out.push(kind === 'eq' ? '</div>' : '</figure>');

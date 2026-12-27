@@ -5,7 +5,7 @@
  * signature model. What it checks:
  *
  *   1. Archive structure: manifest.json is valid JSON, required fields
- *      present, mdx_version recognized.
+ *      present, mdz_version recognized.
  *   2. Integrity: manifest.security.integrity.manifest_checksum matches
  *      the SHA-256 of the manifest bytes, if declared.
  *   3. Signature chain (v2.0 §16):
@@ -50,6 +50,7 @@
 
 
 import fs from 'fs';
+import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import crypto from 'crypto';
 import AdmZip from 'adm-zip';
@@ -68,7 +69,7 @@ async function verifyCommand(inputPath, options) {
         const entries = zip.getEntries();
         const manifestEntry = entries.find((e) => e.entryName === 'manifest.json');
         if (!manifestEntry) {
-            spinner.fail(chalk.red('Missing manifest.json — not a valid MDZ/MDX archive'));
+            spinner.fail(chalk.red('Missing manifest.json — not a valid MDZ archive'));
             process.exit(2);
         }
         const manifestBytes = manifestEntry.getData();
@@ -130,7 +131,12 @@ function runChecks(manifest, manifestBytes, entries, trustPolicy, options) {
         unsigned: false,
     };
 
-    checkStructure(manifest, report);
+    try {
+        checkStructure(canonicalManifest(manifest), report);
+    } catch (error) {
+        report.failures.push(error.message);
+        return report;
+    }
     checkIntegrity(manifest, manifestBytes, report);
     checkContentId(manifest, entries, report);
     checkAssetHashes(manifest, entries, report);
@@ -159,10 +165,10 @@ function decideExitCode(report, options) {
 }
 
 function checkStructure(manifest, report) {
-    if (!manifest.mdx_version) {
-        report.failures.push('manifest missing required field: mdx_version');
+    if (!manifest.mdz_version) {
+        report.failures.push('manifest missing required field: mdz_version');
     } else {
-        report.passes.push(`mdx_version: ${manifest.mdx_version}`);
+        report.passes.push(`mdz_version: ${manifest.mdz_version}`);
     }
     if (!manifest.document) {
         report.failures.push('manifest missing required field: document');

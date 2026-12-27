@@ -8,7 +8,7 @@ Normative grammar definitions for MDZ directives and block-attribute markers.
 |------|--------|----------|
 | `mdz-directives.abnf` | RFC 5234 ABNF | Spec readers; normative |
 | `mdz-directives.lark` | Lark PEG | Python reference parser (Phase 1) |
-| `mdz-directives.pegjs` | PEG.js | TypeScript / JS parsers (Phase 1, optional) |
+| [TypeScript parser](../../implementations/typescript/mdz_parser.ts) | Chevrotain attributes and line scanner | TypeScript reference parser |
 
 The **ABNF is the normative source**. If the Lark or PEG grammars diverge
 from the ABNF, the ABNF wins and the derived grammars must be corrected.
@@ -64,7 +64,7 @@ validator rules are covered separately in `tests/validator/` (Phase 1.3).
 
 ## Versioning
 
-- **v1.1** grammar lives at `spec/MDX_FORMAT_SPECIFICATION_v1.1.md` §4.4 (prose).
+- **v1.1** grammar lives at `spec/MDZ_FORMAT_SPECIFICATION_v1.1.md` §4.4 (prose).
   This directory is v2.0+.
 - **v2.0** directives: `::cell`, `::output`, `::include`, locales, variants,
   profile, accessibility attrs, signatures, content-addressing.
@@ -72,7 +72,7 @@ validator rules are covered separately in `tests/validator/` (Phase 1.3).
 
 New grammar versions are strictly additive on the syntax side. Semantic
 tightening (e.g., rejecting silently-accepted malformed output in v1.1) is
-gated by the manifest's `mdx_version` field.
+gated by the manifest's `mdz_version` field.
 
 ## Roundtrip property
 

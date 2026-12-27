@@ -1,5 +1,5 @@
 /**
- * Extract command - Extracts MDX contents to a folder
+ * Extract command - Extracts MDZ contents to a folder
  */
 
 import fs from 'fs';
@@ -64,7 +64,7 @@ function isInsideOutputDir(entryName, outputDir) {
 }
 
 async function extractCommand(file, output, options) {
-    const spinner = ora('Extracting MDX file...').start();
+    const spinner = ora('Extracting MDZ file...').start();
 
     try {
         const filePath = path.resolve(file);

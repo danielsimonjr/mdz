@@ -362,7 +362,10 @@ function injectPyodideScript(indexURL: string): Promise<void> {
     script.async = true;
     script.dataset.pyodideLoader = "1";
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error(`failed to load Pyodide from ${script.src}`));
+    script.onerror = () => {
+      script.remove();
+      reject(new Error(`failed to load Pyodide from ${script.src}`));
+    };
     document.head.appendChild(script);
   });
 }

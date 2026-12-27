@@ -11,7 +11,7 @@
   ],
   "scripts": {
     "test": "bun run --workspaces --if-present test",
-    "test:a11y-real": "node tests/accessibility/run_axe.js",
+    "test:a11y-real": "node tests/accessibility/run_axe.js && node tests/accessibility/run_viewer.mjs",
     "typecheck": "bun run --workspaces --if-present typecheck"
   },
   "devDependencies": {
@@ -23,6 +23,7 @@
   "comment-vite": "Root Vite 7 anchors the Vitest tooling. The viewer and desktop editor use Vite 6 for development and builds.",
   "comment-overrides": "Remove the Electron overrides when upstream accepts patched minimatch and semver. Older minimatch consumers still need the callable API. Linkedom needs htmlparser2 11 to use patched domutils 4.",
   "overrides": {
+    "lodash-es": "^4.18.1",
     "@electron/universal": { "minimatch": "^11.0.8" },
     "app-builder-lib": { "minimatch": "^11.0.8", "semver": "^7.8.6" },
     "electron-updater": { "semver": "^7.8.6" },

@@ -1,0 +1,47 @@
+name: MDZ archive readers
+
+on:
+  push:
+    branches: [master, main]
+    paths: ['bindings/**', 'examples/example-document.mdz', '.github/workflows/readers.yml']
+  pull_request:
+    paths: ['bindings/**', 'examples/example-document.mdz', '.github/workflows/readers.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  readers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate shared ZIP cases
+        run: |
+          python3 bindings/reader_fixtures.py "$RUNNER_TEMP/fixtures"
+          echo "MDZ_FIXTURES=$RUNNER_TEMP/fixtures" >> "$GITHUB_ENV"
+
+      - name: Test Go reader
+        working-directory: bindings/go
+        run: go test -v ./...
+
+      - name: Install Kotlin compiler and JVM JSON library
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/JetBrains/kotlin/releases/download/v2.2.21/kotlin-compiler-2.2.21.zip -o kotlin.zip
+          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar -o json.jar
+          echo 'a623871f1cd9c938946948b70ef9170879f0758043885bbd30c32f024e511714  kotlin.zip' | sha256sum -c -
+          echo '3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796  json.jar' | sha256sum -c -
+          unzip -q kotlin.zip
+          echo "$RUNNER_TEMP/kotlinc/bin" >> "$GITHUB_PATH"
+
+      - name: Test Kotlin reader on the JVM
+        working-directory: bindings/kotlin
+        run: |
+          kotlinc *.kt -cp "$RUNNER_TEMP/json.jar" -d "$RUNNER_TEMP/reader.jar"
+          kotlin -cp "$RUNNER_TEMP/reader.jar:$RUNNER_TEMP/json.jar" ReaderTestKt
+
+      - name: Test Swift package
+        working-directory: bindings/swift
+        run: swift test

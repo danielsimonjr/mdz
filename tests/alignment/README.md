@@ -1,6 +1,6 @@
 # Alignment Conformance Tests
 
-This directory contains test fixtures for MDX v1.1 alignment feature conformance.
+This directory contains test fixtures for MDZ v1.1 alignment feature conformance.
 
 ## Test Files
 
@@ -10,7 +10,7 @@ This directory contains test fixtures for MDX v1.1 alignment feature conformance
 | `02-headings.md` | Alignment applied to headings |
 | `03-lists.md` | Alignment applied to lists |
 | `04-blockquotes.md` | Alignment applied to blockquotes |
-| `05-directives.md` | Alignment applied to inline MDX directives (`::video`, `::model`, etc.) |
+| `05-directives.md` | Alignment applied to inline MDZ directives (`::video`, `::model`, etc.) |
 | `06-containers.md` | Container blocks (`:::{.align-*}`) grouping multiple elements |
 | `07-precedence.md` | Attribute precedence rules |
 | `08-combined-attributes.md` | Multiple attributes combined `{.class1 .class2 #id}` |

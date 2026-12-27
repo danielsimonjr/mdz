@@ -1,10 +1,12 @@
 /**
- * Edit command - Interactive MDX editor
+ * Edit command - Interactive MDZ editor
  */
 
 import { marked } from 'marked';
 import { createRequire } from 'node:module';
 import fs from 'fs';
+import { requireEditable } from '../lib/archive-output.js';
+import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import chalk from 'chalk';
 import ora from 'ora';
@@ -19,7 +21,7 @@ import crypto from 'crypto';
 // renderer is optional and its ESM/CJS interop is what the try/catch absorbs.
 const requireOptional = createRequire(import.meta.url);
 
-class MDXEditor {
+class MDZEditor {
 
   modified: any;
 
@@ -41,25 +43,27 @@ class MDXEditor {
     }
 
     async load() {
-        const spinner = ora('Loading MDX file...').start();
+        const spinner = ora('Loading MDZ file...').start();
 
         try {
-            this.zip = new AdmZip(this.filePath);
+            this.zip = new AdmZip(this.filePath, { noSort: true });
             const entries = this.zip.getEntries();
 
             // Load manifest
             const manifestEntry = entries.find(e => e.entryName === 'manifest.json');
             if (!manifestEntry) {
-                throw new Error('Invalid MDX file: missing manifest.json');
+                throw new Error('Invalid MDZ file: missing manifest.json');
             }
-            this.manifest = JSON.parse(manifestEntry.getData().toString('utf8'));
+            const raw = JSON.parse(manifestEntry.getData().toString('utf8'));
+            this.manifest = canonicalManifest(raw);
+            requireEditable(this.filePath, raw);
 
             // Load content
             const entryPoint = this.manifest.content?.entry_point || 'document.md';
             const contentEntry = entries.find(e => e.entryName === entryPoint);
             this.content = contentEntry ? contentEntry.getData().toString('utf8') : '';
 
-            spinner.succeed(chalk.green('MDX file loaded'));
+            spinner.succeed(chalk.green('MDZ file loaded'));
             return true;
         } catch (error) {
             spinner.fail(chalk.red(`Error: ${error.message}`));
@@ -68,10 +72,13 @@ class MDXEditor {
     }
 
     async run() {
-        if (!await this.load()) return;
+        if (!await this.load()) {
+            process.exitCode = 1;
+            return;
+        }
 
         console.log(chalk.cyan('\n╔═══════════════════════════════════════════════════════════╗'));
-        console.log(chalk.cyan('║') + '  ' + chalk.bold.white('MDX Interactive Editor') + '                                  ' + chalk.cyan('║'));
+        console.log(chalk.cyan('║') + '  ' + chalk.bold.white('MDZ Interactive Editor') + '                                  ' + chalk.cyan('║'));
         console.log(chalk.cyan('╚═══════════════════════════════════════════════════════════╝\n'));
 
         console.log(chalk.white('Document: ') + chalk.yellow(this.manifest.document?.title || 'Untitled'));
@@ -203,9 +210,9 @@ class MDXEditor {
             }
         } else if (editAction === 'external') {
             console.log(chalk.yellow('\nTo edit in external editor:'));
-            console.log('1. Run: mdx extract ' + path.basename(this.filePath));
+            console.log('1. Run: mdz extract ' + path.basename(this.filePath));
             console.log('2. Edit the document.md file');
-            console.log('3. Repackage using: mdx create\n');
+            console.log('3. Repackage using: mdz create\n');
         }
     }
 
@@ -413,7 +420,7 @@ class MDXEditor {
     }
 
     async save() {
-        const spinner = ora('Saving MDX file...').start();
+        const spinner = ora('Saving MDZ file...').start();
 
         try {
             // Update modified timestamp
@@ -465,7 +472,7 @@ async function editCommand(file) {
         process.exit(1);
     }
 
-    const editor = new MDXEditor(filePath);
+    const editor = new MDZEditor(filePath);
     await editor.run();
 }
 

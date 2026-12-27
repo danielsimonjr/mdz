@@ -1,14 +1,14 @@
 {
   "name": "mdz-vscode",
   "displayName": "MDZ Format",
-  "description": "Syntax highlighting, live preview, and CLI integration for MDZ (Markdown Zipped Container) scientific papers. Reads legacy .mdx too.",
+  "description": "Syntax highlighting, live preview, and CLI integration for MDZ (Markdown Zipped Container) scientific papers.",
   "version": "0.1.0-alpha.0",
   "publisher": "mdz-format",
   "engines": {
     "vscode": "^1.85.0"
   },
   "categories": ["Programming Languages", "Other", "Visualization"],
-  "keywords": ["mdz", "mdx", "markdown", "scientific", "preview"],
+  "keywords": ["mdz", "markdown", "scientific", "preview"],
   "icon": "icon.png",
   "activationEvents": [
     "onLanguage:mdz",
@@ -25,7 +25,7 @@
       {
         "id": "mdz",
         "aliases": ["MDZ", "Markdown Zipped", "mdz"],
-        "filenamePatterns": ["*.mdz.md", "*.mdx.md"],
+        "filenamePatterns": ["*.mdz.md"],
         "configuration": "./language-configuration.json"
       }
     ],

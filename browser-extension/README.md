@@ -1,12 +1,10 @@
 # MDZ Viewer — Browser Extension
 
-Universal WebExtensions-compatible browser extension that renders MDZ and
-legacy MDX archives inline. Works in Chrome, Edge, Firefox, Brave, and Arc
+Universal WebExtensions-compatible browser extension that renders MDZ archives inline. Works in Chrome, Edge, Firefox, Brave, and Arc
 from a single build — targets Manifest V3.
 
-**Status:** 0.1.0-alpha skeleton. Core detection + viewer wiring is in
-place; the bundled `<mdz-viewer>` web-component file isn't yet copied into
-`vendor/` (Phase 2.5 build step).
+The extension ZIP contains the standalone viewer module. It renders archives
+locally without downloading executable code.
 
 ## Architecture
 
@@ -16,7 +14,7 @@ browser-extension/
 ├── background/
 │   └── service-worker.js      DNR rule registration; message bus
 ├── content/
-│   └── archive-detector.js    Enhance .mdz/.mdx links on arbitrary pages
+│   └── archive-detector.js    Enhance .mdz links on arbitrary pages
 ├── popup/
 │   ├── popup.html             Toolbar popup: URL input + drop zone
 │   └── popup.js
@@ -26,23 +24,34 @@ browser-extension/
 │   └── viewer.css
 ├── icons/                     16 / 48 / 128 PNG app icons
 └── vendor/
-    └── mdz-viewer.js          ← copied from packages/mdz-viewer at build time (TBD)
+    └── mdz-viewer.js          Generated in the ZIP from packages/mdz-viewer
 ```
 
 ## Development
 
+From the repository root, install the workspace dependencies and build the extension.
+
 ```bash
-# Build the viewer package first — required by viewer/viewer.js
-cd packages/mdz-viewer && npm run build
-
-# Copy the built viewer into vendor/ (Phase 2.5 build script TBD)
-cp packages/mdz-viewer/dist/mdz-viewer.js browser-extension/vendor/mdz-viewer.js
-
-# Load the extension in Chrome/Edge/Brave/Arc:
-#   chrome://extensions -> Developer mode -> Load unpacked -> browser-extension/
-# Load in Firefox:
-#   about:debugging -> This Firefox -> Load Temporary Add-on -> manifest.json
+bun install --frozen-lockfile
+node browser-extension/build.js --output /tmp/mdz-extension.zip
+unzip /tmp/mdz-extension.zip -d /tmp/mdz-extension
 ```
+
+In Chrome or Edge, enable Developer mode on the extensions page, choose
+**Load unpacked**, and select the extracted directory. In Firefox, open
+`about:debugging`, choose **This Firefox** and **Load Temporary Add-on**,
+then select the extracted `manifest.json`. The source directory lacks the
+generated `vendor/mdz-viewer.js`. Rebuild and extract after changing sources.
+
+Use Playwright's test Chromium to check the packaged viewer in a fresh profile.
+
+```sh
+node_modules/.bin/playwright install --no-shell chromium
+node tests/extension/smoke.mjs /tmp/mdz-extension.zip
+```
+
+Run `node --test browser-extension/test/*.test.js` to check the manifest,
+package contents, component registration and reproducibility.
 
 ## Publishing (when ready)
 
@@ -65,6 +74,6 @@ cp packages/mdz-viewer/dist/mdz-viewer.js browser-extension/vendor/mdz-viewer.js
 
 | Permission | Why |
 |------------|-----|
-| `declarativeNetRequest` | Path-based (`.mdz`/`.mdx`) and MIME-based rules that redirect archive URLs to the built-in viewer page |
-| `declarativeNetRequestWithHostAccess` | Required because the DNR rule applies to arbitrary origins (any page that serves `.mdz` or `.mdx`) |
+| `declarativeNetRequest` | Path-based (`.mdz`) and MIME-based rules that redirect archive URLs to the built-in viewer page |
+| `declarativeNetRequestWithHostAccess` | Required because the DNR rule applies to arbitrary origins (any page that serves `.mdz`) |
 | `<all_urls>` host permission | Content script enhances `<a href="*.mdz">` links on any page with an "Open" button; `chrome.tabs.create` from the popup also uses it. (We deliberately do NOT request `activeTab` or `storage` — neither is used by the 0.1 build.) |

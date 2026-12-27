@@ -1,6 +1,6 @@
-# Contributing to MDX Format
+# Contributing to MDZ Format
 
-Thank you for your interest in contributing to the MDX Format specification and implementations.
+Thank you for your interest in contributing to the MDZ Format specification and implementations.
 
 ## Ways to Contribute
 
@@ -42,7 +42,7 @@ Reference implementations should:
 - Follow the specification exactly
 - Include comprehensive error handling
 - Provide clear API documentation
-- Support both creation and reading of MDX files
+- Support both creation and reading of MDZ files
 - Handle edge cases gracefully
 
 ### TypeScript Implementation

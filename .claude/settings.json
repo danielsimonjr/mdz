@@ -1,7 +1,7 @@
 {
   "project": {
-    "name": "MDX Format",
-    "description": "Markdown eXtended Container - An open document format specification"
+    "name": "MDZ Format",
+    "description": "Markdown Zipped Container - An open document format specification"
   },
   "permissions": {
     "allow": [
@@ -19,7 +19,7 @@
     "include": [
       "CLAUDE.md",
       "README.md",
-      "spec/MDX_FORMAT_SPECIFICATION.md"
+      "spec/MDZ_FORMAT_SPECIFICATION.md"
     ]
   },
   "codeStyle": {

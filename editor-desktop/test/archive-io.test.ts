@@ -23,7 +23,7 @@ const enc = new TextEncoder();
 const dec = new TextDecoder("utf-8");
 
 const MINIMAL_MANIFEST = {
-  mdx_version: "2.0.0",
+  mdz_version: "2.0.0",
   document: {
     id: "00000000-0000-0000-0000-000000000123",
     title: "Editor Shell Smoke",
@@ -200,5 +200,119 @@ describe("saveArchive", () => {
     // fflate's unzipSync returns an object whose key order matches the
     // ZIP's local-header order. manifest.json must be first.
     expect(Object.keys(inflated)[0]).toBe("manifest.json");
+  });
+});
+
+describe("deferred video extraction", () => {
+  it("uses the original ZIP on demand and saves untouched clips, excluding removals", async () => {
+    const { DeferredVideos } = await import("../src/main/archive-io.js");
+    const { AssetStore } = await import("../src/renderer/asset-store.js");
+    const fs = new MemoryFs();
+    const first = "assets/video/first.mp4";
+    const other = "assets/video/other.webm";
+    const removed = "assets/video/removed.mp4";
+    const original = buildMdz({
+      [first]: enc.encode("first"),
+      [other]: enc.encode("other"),
+      [removed]: enc.encode("removed"),
+    });
+    fs.seed("doc.mdz", original);
+    const videos = new DeferredVideos();
+    const archive = await openArchive("doc.mdz", fs, videos);
+    expect(archive.entries.has(first)).toBe(false);
+    expect(videos.sizes.get(first)).toBe(5);
+    expect(() => videos.read("manifest.json")).toThrow("Unknown video");
+    fs.seed("doc.mdz", buildMdz());
+    const loaded: string[] = [];
+    const assets = new AssetStore();
+    await assets.loadFromArchive(archive.entries, videos.sizes, async path => {
+      loaded.push(path);
+      return videos.read(path);
+    });
+    expect(loaded).toEqual([]);
+    expect(() => assets.toEntriesMap()).toThrow("unloaded");
+    expect((await assets.materialize(first))?.bytes).toEqual(enc.encode("first"));
+    expect(loaded).toEqual([first]);
+    assets.remove(removed);
+    await assets.prepareSave();
+    expect(loaded).toEqual([first, other]);
+    await saveArchive("doc.mdz", {
+      content: archive.content, manifest: archive.manifest, assets: assets.toEntriesMap(),
+    }, fs);
+    const saved = await openArchive("doc.mdz", fs);
+    expect(saved.entries.get(first)).toEqual(enc.encode("first"));
+    expect(saved.entries.get(other)).toEqual(enc.encode("other"));
+    expect(saved.entries.has(removed)).toBe(false);
+  });
+});
+
+describe("legacy desktop save boundaries", () => {
+  const payload = { manifest: MINIMAL_MANIFEST, content: "# Revised" };
+  const legacy = { mdx_version: "1.1.0", document: MINIMAL_MANIFEST.document };
+
+  it("rejects a legacy path or an existing legacy manifest even with a normalized payload", async () => {
+    const fs = new MemoryFs();
+    const original = buildMdz({ "manifest.json": enc.encode(JSON.stringify(legacy)) });
+    fs.seed("legacy.mdz", original);
+    await expect(saveArchive("old.MDX", payload, fs)).rejects.toThrow("read-only");
+    await expect(saveArchive("legacy.mdz", payload, fs)).rejects.toThrow("read-only");
+    expect(fs.peek("old.MDX")).toBeUndefined();
+    expect(fs.peek("legacy.mdz")).toEqual(original);
+  });
+
+  it("allows a fresh canonical copy without overwriting another file", async () => {
+    const fs = new MemoryFs();
+    const original = buildMdz({ "manifest.json": enc.encode(JSON.stringify(legacy)) });
+    fs.seed("legacy.mdz", original);
+    const previous = await openArchive("legacy.mdz", fs);
+    await saveArchive("fresh.mdz", { ...payload, manifest: previous.manifest }, fs, previous);
+    const copy = await openArchive("fresh.mdz", fs);
+    expect(copy.manifest.mdz_version).toBe("1.1.0");
+    expect(copy.manifest).not.toHaveProperty("mdx_version");
+    await expect(saveArchive("fresh.mdz", payload, fs, previous)).rejects.toThrow("new .mdz");
+    expect((await openArchive("fresh.mdz", fs)).manifest).toEqual(copy.manifest);
+    expect(fs.peek("legacy.mdz")).toEqual(original);
+  });
+
+  it.each([
+    { signature: { value: "signed" } },
+    { signatures: [{ value: "signed" }] },
+    { integrity: { manifest_checksum: "sha256:abc" } },
+  ])("checks original protection before a normalized Save As (%j)", async security => {
+    const fs = new MemoryFs();
+    fs.seed("old.mdz", buildMdz({
+      "manifest.json": enc.encode(JSON.stringify({ ...legacy, security })),
+    }));
+    const previous = await openArchive("old.mdz", fs);
+    await expect(saveArchive("new.mdz", payload, fs, previous)).rejects.toThrow("signature or manifest checksum");
+    expect(fs.peek("new.mdz")).toBeUndefined();
+  });
+
+  it("detects detached signatures on a legacy path even with a canonical version key", async () => {
+    const fs = new MemoryFs();
+    fs.seed("old.mdx", buildMdz({ "security/signatures.json": enc.encode('{"signatures":[]}') }));
+    const previous = await openArchive("old.mdx", fs);
+    await expect(saveArchive("new.mdz", payload, fs, previous)).rejects.toThrow("signature");
+    expect(fs.peek("new.mdz")).toBeUndefined();
+  });
+
+  it.each(["mdx:status", "mdx:replies"])("directs %s annotation migration to the CLI", async key => {
+    const fs = new MemoryFs();
+    fs.seed("old.mdx", buildMdz({
+      "annotations/annotations.json": enc.encode(JSON.stringify({ annotations: [{ [key]: [] }] })),
+    }));
+    const previous = await openArchive("old.mdx", fs);
+    await expect(saveArchive("new.mdz", payload, fs, previous)).rejects.toThrow("mdz convert");
+    expect(fs.peek("new.mdz")).toBeUndefined();
+  });
+
+  it("does not rewrite opaque annotation text containing legacy terminology", async () => {
+    const fs = new MemoryFs();
+    const raw = enc.encode('{"annotations":[{"body":"mdx:status", "mdz:status":"open"}]}');
+    const name = "annotations/annotations.json";
+    fs.seed("old.mdx", buildMdz({ [name]: raw }));
+    const previous = await openArchive("old.mdx", fs);
+    await saveArchive("new.mdz", { ...payload, assets: new Map([[name, raw]]) }, fs, previous);
+    expect((await openArchive("new.mdz", fs)).entries.get(name)).toEqual(raw);
   });
 });

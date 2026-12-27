@@ -1,9 +1,7 @@
 # MDZ Roadmap
 
-> **Status:** This project is being renamed from **MDX** to **MDZ** (Markdown Zipped).
-> The current name collides with the React ecosystem's MDX (Markdown + JSX),
-> which has a massive install base and dominates search results for "MDX file format."
-> While deployed usage is effectively zero, it's the cheapest possible time to rename.
+> MDZ stands for Markdown Zipped Container. See [reader compatibility](spec/compatibility.md).
+> [External milestones](https://github.com/danielsimonjr/mdz/issues/45) track publishing, human testing, outreach and governance decisions separately from implementation.
 
 > **Posture:** MDZ is an **experimental research project** until at least one
 > external organization publishes in the format. Every feature the editor and
@@ -55,22 +53,16 @@ dependency order — each phase unblocks the next except where marked "rolling."
 The rename is a strict blocker for everything downstream. Every other milestone
 assumes the new name is in place so we don't have to re-brand docs/URLs/tests twice.
 
-### 0.1 Rename MDX → MDZ
+### 0.1 MDZ naming
 
 - [x] Repository renamed to [danielsimonjr/mdz](https://github.com/danielsimonjr/mdz). Desktop publishing and project links use the canonical name.
-- [x] File extension `.mdx` → `.mdz` (keep `.mdx` as a read-only alias during transition) — writers emit `.mdz`, readers accept both through 2027-01-01 per CLAUDE.md policy
-- [x] MIME type `application/vnd.mdx-container+zip` → `application/vnd.mdz-container+zip` — both declared; readers accept both
-- [ ] **Deferred** — rename the remaining `mdx_format.ts` and `mdx_format.py` modules together with their imports.
-- [x] All class/type names: `MDXDocument` → `MDZDocument`, `MDXManifest` → `MDZManifest`, etc. — 53 `MDZDocument`/`MDZManifest` references in `mdx_format.ts`; `MDX*` aliases retained through 2027-01-01
+- [x] New archives use `.mdz`, `application/vnd.mdz-container+zip` and `mdz_version`.
+- [x] Reference modules and imports use `mdz_format.ts` and `mdz_format.py`, with MDZ class names.
 - [ ] npm package name reservation (if published): `@mdz-format/core`, `@mdz-format/viewer` — external action, not verified
 - [ ] Domain: move spec to `mdz-format.org` (keep old domain redirecting) — external action
-- [x] Spec title: "Markdown eXtended Container" → "Markdown Zipped Container" — v2.0 spec already renamed; v1.0 + v1.1 historical specs renamed 2026-04-25 with archival-banner pointers to v2.0.
+- [x] The v1.0, v1.1 and v2.0 specifications use Markdown Zipped Container. Historical editions point readers to the current draft.
 - [x] Update `CLAUDE.md`, `README.md`, `CHANGELOG.md`, all agent-facing docs — README leads with "MDZ Format / Markdown Zipped Container"; STATUS banner at README:11; CLAUDE.md Phase 4.6 tree current; CHANGELOG v2.0 block wrapped
-- [x] Grep-pass: `grep -rIn 'mdx' .` — done 2026-04-25. RLM-driven audit found 692 lower-case `mdx` references across 107 files. Most are legitimate (legacy dual-extension support per the 2027-01-01 deprecation policy, historical CHANGELOG entries, deferred-rename paths in `implementations/{ts,py}/mdx_format.{ts,py}`). One real fix: `cli/package.json` `name` was `mdx-cli` and `bin` exposed `mdx` only — now `mdz-cli` with both `mdz` (preferred) and `mdx` (legacy alias) bin entries. One real fix: `spec/profiles/api-reference-v1.json` `$schema` and `id` URLs pointed at `mdx-format.org` — corrected to `mdz-format.org` to match the other three profiles.
-
-**Migration policy for existing `.mdx` archives:** readers MUST accept either
-extension and either MIME type through 2027-01-01, after which `.mdx` becomes
-unsupported in writers but still parseable by readers.
+- [x] Canonical writers emit MDZ. Readers follow `spec/compatibility.md` for older archives.
 
 ### 0.2 Scope narrowing — executable scientific papers
 
@@ -205,16 +197,16 @@ etc.). Replace it.
 - [x] Define the block-attribute + directive grammar in ABNF (RFC 5234 style) — ships at `spec/grammar/mdz-directives.abnf`.
 - [x] Provide a PEG grammar — ships at `spec/grammar/mdz-directives.lark` (Lark PEG, not `.pegjs`; the filename deviates from the roadmap because the Python parser consumes it directly; functionally equivalent for porting to peg/ohm/tree-sitter).
 - [x] Publish a tree-sitter grammar `tree-sitter-mdz` — alpha ships at `tree-sitter-mdz/grammar.js`.
-- [x] Remove the prose grammar from the spec body; keep only ABNF + examples — verified 2026-04-24: zero `ABNF`/`EBNF`/grammar-section headings in `spec/MDX_FORMAT_SPECIFICATION_v2.0.md`, `_v1.1.md`, or the v1.0 spec. Directive examples are present (illustrative); the formal grammar lives only in `spec/grammar/mdz-directives.abnf` + `.lark`.
+- [x] Remove the prose grammar from the spec body; keep only ABNF + examples — verified 2026-04-24: zero `ABNF`/`EBNF`/grammar-section headings in `spec/MDZ_FORMAT_SPECIFICATION_v2.0.md`, `_v1.1.md`, or the v1.0 spec. Directive examples are present (illustrative); the formal grammar lives only in `spec/grammar/mdz-directives.abnf` + `.lark`.
 
 ### 1.2 Rebuild the reference parser
 
 Current `alignment_parser.py` is ~25 ad-hoc regexes. Replace with a proper AST parser.
 
 - [x] New Python parser built on Lark (PEG) — ships at `implementations/python/mdz_parser/` (parser.py / ast.py / errors.py).
-- [ ] New TypeScript parser built on Chevrotain (TypeScript-friendly PEG) — **verified absent 2026-04-24**: zero `chevrotain` references in `implementations/` or `spec/`. Tracked in Phase 4.6.4 with a recommended downgrade (keep the regex-based legacy parser in TS until Phase 2.3 editor needs a real one).
+- [x] TypeScript parser in `implementations/typescript/mdz_parser.ts` exposes `parse(text)` and `ParseError`. Chevrotain handles attributes and a block scanner handles lines. Tested against all 52 conformance fixtures.
 - [x] Retire the regex-based parser; keep it only as a fallback for malformed input — verified done 2026-04-25. The "fallback" is wired at the parse-attr level via the `strict: bool` flag in `_parse_attrs_lark` (`implementations/python/mdz_parser/parser.py:208`). `strict=False` (the v1.1 graceful-degradation path) returns empty `ParsedAttrs` on malformed input; `strict=True` (v2.0 directive path: `::cell`, `::output`, `::include`, container, labeled-block, inline-directive) raises `ParseError`. The legacy `alignment_parser.py` is now used only as a parity-test reference; no `--legacy` CLI flag exists because the choice is per-call inside the parser. The original ROADMAP wording was ahead of how the parser actually evolved.
-- [x] Retire `basicMarkdownToHTML` in `mdx_format.ts` — done 2026-04-25. `MDZDocument.toHTML` now throws with a migration message pointing at `renderMarkdown` from `@mdz-format/viewer`; `basicMarkdownToHTML` + `escapeHTML` private helpers + the `_toHtmlWarningEmitted` static guard all removed. 125/125 TS tests still pass.
+- [x] Retire `basicMarkdownToHTML` in `mdz_format.ts` — done 2026-04-25. `MDZDocument.toHTML` now throws with a migration message pointing at `renderMarkdown` from `@mdz-format/viewer`; `basicMarkdownToHTML` + `escapeHTML` private helpers + the `_toHtmlWarningEmitted` static guard all removed. 125/125 TS tests still pass.
 
 ### 1.3 Conformance test suite
 
@@ -223,7 +215,7 @@ The single highest-leverage investment for interoperability.
 - [x] Create `tests/conformance/` with fixtures organized by category — ships with 52 fixtures across positive/negative/roundtrip/edge (roadmap target was ~200; current suite is the minimum-viable pack, room to grow).
 - [x] Each fixture has a `.expected.json` — verified 52/52 coverage on 2026-04-24.
 - [x] CI job runs the full suite — `validate-v20-examples` in `.github/workflows/ci.yml` runs `tests/conformance/run_conformance.py`.
-- [x] Cross-implementation test: Python writes, TypeScript reads, byte-compare the AST. Same for TS→Py. — done 2026-04-25. New `tests/parity/py_ts_roundtrip.py` drives Python's `mdx_format.py` example generator, extracts the manifest, normalises away nondeterministic fields (timestamps, UUIDs), and compares against the same archive's TS-readable view. Wired into the `validate-cli` CI job. The harness deliberately compares raw manifest JSON rather than booting the TS class — that's what proves cross-impl agreement on the wire format. Rust↔TS parity harness already in `tests/parity/rust_ts_manifest_parity.py`.
+- [x] Cross-implementation test: Python writes, TypeScript reads, byte-compare the AST. Same for TS→Py. — done 2026-04-25. New `tests/parity/py_ts_roundtrip.py` drives Python's `mdz_format.py` example generator, extracts the manifest, normalises away nondeterministic fields (timestamps, UUIDs), and compares against the same archive's TS-readable view. Wired into the `validate-cli` CI job. The harness deliberately compares raw manifest JSON rather than booting the TS class — that's what proves cross-impl agreement on the wire format. Rust↔TS parity harness already in `tests/parity/rust_ts_manifest_parity.py`.
 
 ### 1.4 Fuzz + property-based testing
 
@@ -232,7 +224,7 @@ as of 2024 (Google archived atheris; Code Intelligence wound down jazzer.js).
 Use actively-maintained tooling instead:
 
 - [x] **Python:** `hypothesis` — ships at `tests/property/test_parser_properties.py`; CI runs it in the v2.0 job.
-- [x] **TypeScript:** `fast-check` — ships at `implementations/typescript/mdx_format.property.test.ts`; CI runs it in the TypeScript Unit Tests job.
+- [x] **TypeScript:** `fast-check` — ships at `implementations/typescript/mdz_format.property.test.ts`; CI runs it in the TypeScript Unit Tests job.
 - [x] CI job property tests — CI runs property tests on every PR (v2.0 job has a dedicated step).
 - [x] Corpus seeded from the conformance suite — `tests/property/test_parser_properties.py` loads every `.md` under `tests/conformance/{positive,edge,roundtrip}/` at module import (`CONFORMANCE_SEEDS`) and feeds them via `@example` to `test_parser_never_crashes_on_random_input`. Hypothesis starts from known-valid fixtures and mutates outward.
 
@@ -251,7 +243,7 @@ The real questions for v3.0 (not v2.x):
       rejected. Scientific-paper preservation stack (Zenodo / OSF / arXiv /
       BagIt / OAI-PMH) is not CID-aware.
 - [x] Louder `checksum` → `content_hash` deprecation — ships: spec §9.3.1
-      paragraph, `@deprecated` JSDoc tag on `MDXAssetEntry.checksum`,
+      paragraph, `@deprecated` JSDoc tag on `MDZAssetEntry.checksum`,
       `warnings.warn(DeprecationWarning)` in Python `compute_checksum`,
       new `compute_content_hash()` as the silent replacement.
 
@@ -278,32 +270,36 @@ maintainer, double it.
 
 | Sub-phase | State | What landed | What's pending |
 |-----------|-------|-------------|----------------|
-| 2.1 viewer | **partial** | sanitizer + directives (cross-refs / citations / bibliography / `::cell` / `::output` / `::include`, 50 tests with i18n labels), CSL-JSON references, KaTeX math, IndexedDB cache, **delta-snapshots-v1 reader** (24 tests), `tsconfig.build.json` for single-file ESM emit. Archive caching follows successful parsing. | full keyboard a11y pass, npm publish, demo site, fragment-aware `::include` |
-| 2.2 hosted | **code-ready, not deployed** | full Cloudflare Worker (35 tests) + `wrangler.toml [assets]` block pointing at `../mdz-viewer/dist` + `VIEWER_ASSETS` binding so `/viewer.js` serves the real bundle | `wrangler deploy` to `view.mdz-format.org` (external action), per-archive cover-image extraction |
-| 2.3a editor MVP | **feature-complete + e2e scaffold + open/save round-trip e2e** | 2.3a.1–6 all shipped: shell, source pane, asset sidebar, .ipynb import, picker pack, `electron-builder.yml` + 3-platform CI matrix + auto-update feed. Pipeline produces unsigned installers today and auto-signs when cert secrets arrive in CI. 2.3a.7 Playwright scaffold landed (`editor-desktop/e2e/` with electron-launch fixture + smoke baseline). 2.3a.7.1 deterministic fixture archive `sample.mdz` (3.5 KB, byte-identical across rebuilds, manifest + 2 locales + 2-snapshot chain + 1 image asset with verified content_hash) checked in alongside `build-fixtures.mjs` builder; `e2e/open-save-roundtrip.spec.ts` unskipped and exercises the full openFromPath → mutate → saveToPath → reopen path through the contextBridge. | Cert/notarization secrets (external accounts), real icon artwork, fixture-driven unskips for picker / compare / cell-runner stubs (need `data-test-id` selectors first) |
-| 2.3b editor Pro | **all 7 sub-phases shipped + reply-creation + role flag** | 2.3b.1 Pyodide (kernel layer + UI + CSP + `kernels.python.runtime` save + per-cell Run buttons) / 2.3b.2 a11y checker / 2.3b.3 block-diff algorithm + Compare-versions modal / 2.3b.4 annotation data layer + sidebar UI / 2.3b.4.3 reply-creation flow (IPC `annotations:save` + `--role=public\|editor` flag + Reply button) / 2.3b.5 locale data layer + read-write Compare-locales modal + Add-locale command / 2.3b.6 variant planner + sharp encoder + Generate-variants IPC + UI / 2.3b.7.1–5 non-core picker pack. **397/397 editor-desktop tests pass.** | Comment / accept / reject creation flows (need text-selection UX), cryptographic signing (key-management UX) |
-| 2.4 EPUB bridge | **shipped** | `mdz export-epub` (yazl-based, deterministic, EPUB OCF §4.3-correct) + `mdz import-epub` (15 tests); fidelity matrix doc; round-trip CI gate; symmetric `::fig`/`::eq`/`::tab` directive round-trip | Per-chapter spine preservation |
-| toolchain | **TypeScript 7 on Bun** | Workspace pinned to `bun@1.4.2` + `typescript ^7.0.2`. `cli/` converted from CommonJS JavaScript to ESM TypeScript (15 sources, 6 suites, 95 tests); `@yao-pkg/pkg` dropped for `bun build --compile`. Workspace typecheck fan-out covers 5 packages (was 3). | Tighten `cli` typing: class fields are `any` and `strict` is off, pending generated types from `spec/manifest-v2.schema.json` |
-| 2.5 browser ext | **code-ready, hardened, deterministic build** | MV3 manifest, scripts, 16 tests (13 manifest + 3 build-determinism), reproducible Node bundler at `browser-extension/build.js`, CI 2x-build SHA-256 diff, placeholder icons | Real icon artwork, AMO / Chrome / Edge / Brave submissions, browser-driven smoke tests |
+| 2.1 viewer | **partial** | sanitizer + directives (cross-refs / citations / bibliography / `::cell` / `::output` / `::include`, 50 tests with i18n labels), CSL-JSON references, KaTeX math, IndexedDB cache, **delta-snapshots-v1 reader** (24 tests), `bundle.mjs` for standalone ESM output. Archive caching follows successful parsing. | human accessibility review, npm release and demo hosting |
+| 2.2 hosted | **Tested locally** | The Worker loads `/web/viewer.js` through `ASSETS` and exposes the offline `/viewer.js` module. File, URL and embedded views work with Trusted Types. Operators can configure public cover images. | Deployment and DNS |
+| 2.3a editor MVP | **Desktop alpha with Electron end-to-end coverage** | Source editor, asset sidebar, notebook import, picker pack, installer builds and updater. Playwright exercises the built editor on Linux with a deterministic archive fixture. | Certificate and notarization secrets (external accounts) and native platform review |
+| 2.3b editor Pro | **implemented in the alpha** | 2.3b.1 Pyodide (kernel layer + UI + CSP + `kernels.python.runtime` save + per-cell Run buttons) / 2.3b.2 a11y checker / 2.3b.3 block-diff algorithm + Compare-versions modal / 2.3b.4 annotation data layer + sidebar UI / 2.3b.4.3 reply-creation flow (IPC `annotations:save` + `--role=public\|editor` flag + Reply button) / 2.3b.5 locale data layer + read-write Compare-locales modal + Add-locale command / 2.3b.6 variant planner + sharp encoder + Generate-variants IPC + UI / 2.3b.7.1–5 non-core picker pack. Signed editorial decisions, selection comments, optional signed replies and deferred video extraction. | Native platform review |
+| 2.4 EPUB bridge | **shipped** | `mdz export-epub` (yazl-based, deterministic, EPUB OCF §4.3-correct) + `mdz import-epub` (15 tests); fidelity matrix doc; round-trip CI gate; chapter spine preservation and symmetric `::fig`/`::eq`/`::tab` directive round-trip | Original filenames, IDs and nested EPUB navigation remain lossy |
+| toolchain | **TypeScript 7 on Bun** | Workspace pinned to `bun@1.4.2` + `typescript ^7.0.2`. `cli/` converted from CommonJS JavaScript to ESM TypeScript (ESM command modules and Bun test suites); `@yao-pkg/pkg` dropped for `bun build --compile`. Workspace typecheck fan-out covers 5 packages (was 3). | Tighten `cli` typing: class fields are `any` and `strict` is off, pending generated types from `spec/manifest-v2.schema.json` |
+| 2.5 browser ext | **Packaged** | The reproducible MV3 ZIP includes the offline viewer and sized icons. CI exercises the viewer in Chromium. | Store review and publication |
 
 ### 2.1 `<mdz-viewer>` web component — *the* highest-impact deliverable
 
 Without a great viewer, no one authors MDZ.
 
-**Realistic size budget** (previous "50KB gzipped" target was wrong — KaTeX
+**Size targets** (previous "50KB gzipped" target was wrong — KaTeX
 alone is ~75KB gzipped without fonts, JSZip is ~40KB gzipped, highlight.js
 core is ~30KB gzipped):
 
 - Core shell (parse + render markdown + layout + ARIA): **target ≤80KB gzipped**
 - Math (KaTeX): lazy-loaded on first `$...$` or `::eq`, ~75KB gzipped
-- Syntax highlighting: lazy-loaded on first fenced code block, ~30KB gzipped
+- Syntax highlighting budget for future optional highlighters: ~30KB gzipped
 - Archive loading (JSZip or fflate — prefer fflate, ~8KB gzipped): bundled
 - **Total first paint for text-only documents: ≤90KB gzipped**
 - **Total fully loaded with math+code+video: ≤250KB gzipped**
 
+The web build checks both budgets. It measures about 29.4 kB gzipped
+for text and 191.1 kB for all JavaScript modules combined. The extension
+uses one self-contained module for offline access.
+
 Deliverables:
 
-- [ ] Framework-agnostic web component with shadow DOM isolation
+- [x] Framework-independent web component with shadow DOM isolation in `packages/mdz-viewer/src/mdz-viewer.ts`.
 - [x] Handles: CommonMark + GFM (via `marked`) + **math (KaTeX
       pre-marked transform, HTML output, ARIA-labeled wrappers)** +
       images + video + audio (existing) + alignment/attributes
@@ -314,10 +310,9 @@ Deliverables:
       forms; image emits sanitizer-resolvable `<img>`) +
       **`::include`** (archive-aware: archiveEntries threaded into
       `processDirectives`; recursive resolution with cycle detection
-      + depth cap of 10; external URLs require `content_hash` per
+      + depth cap of 8; external URLs require `content_hash` per
       spec §12; missing targets render as visible-miss markers;
-      fragment attribute flagged as unsupported in v0.1). 107 / 107
-      viewer tests pass.
+      local heading fragments select the requested section).
 - [x] Offline-first: uses IndexedDB for archive caching —
       `packages/mdz-viewer/src/archive-cache.ts` ships with two
       backends: `IndexedDBArchiveCache` (browser) and
@@ -330,12 +325,12 @@ Deliverables:
       `loadArchive(url, { cache })` consumes it; pass `cache: null`
       to opt out. 10 vitest cases including a real fetch-stub
       round-trip that asserts second-load skips the network call.
-- [ ] Accessible by default: full keyboard navigation, screen-reader tested,
-      **WCAG 2.1 AA baseline** (raises to 2.2 AA opt-in — 2.1 is what OA journals
-      currently reference)
+- [x] Keyboard focus styles, content skip control, metadata disclosure and keyboard-accessible code blocks. Automated checks cover focus and activation.
+- [ ] Verify reading order, announcements and keyboard-only workflows with screen readers before claiming WCAG conformance.
 - [ ] Published to npm as `@mdz-format/viewer` (assumes `@mdz-format` scope is
       reserved during Phase 0.1; if unavailable, fall back to `@mdz-core/viewer`)
-- [ ] Demo site: drop an `.mdz` file into `viewer.mdz-format.org`, get rendering
+- [x] Local file picker and drop demo in `packages/mdz-viewer/index.html`.
+- [ ] Publish the demo on the project domain.
 
 ### 2.2 Hosted render-any-MDZ service
 
@@ -360,8 +355,8 @@ Deliverables:
       pages. `og:url` uses a sanitized canonical URL that drops
       refused-input query params (won't echo `javascript:` payloads
       into search-engine indexes / social preview snapshots).
-      Per-archive cover-image extraction (preview-time fetch + parse
-      manifest) is a Phase 2.2 follow-up.
+      Operators can map archive URLs to trusted HTTPS images using
+      `COVER_IMAGES`. The Worker never retrieves user-supplied archives.
 
 Goal: anyone can put `.mdz` in GitHub and share a rendering link. Removes the
 "no users because no viewer" chicken-and-egg.
@@ -396,20 +391,10 @@ end-to-end and export it to a journal as JATS-XML.
       `src/main/archive-io.ts` (open / save / round-trip via
       injectable `FsLike`). Lets the open/save contract be unit-
       tested without spawning Electron.
-- [x] Renderer HTML carries a strict CSP
-      (`default-src 'self'; script-src 'self'`; no remote scripts).
-- [x] CI: `validate-editor-desktop` job type-checks the testable
-      core + runs the 11 archive-io vitest cases. Electron's platform
-      binaries are in `optionalDependencies` and skipped in CI for
-      speed (Phase 2.3a.6 wires a separate release-build job that
-      DOES install them).
-
-  **Acceptance:** met. `npm run test` passes (11/11), `npx tsc
-  --noEmit -p tsconfig.test.json` is clean, `editor-desktop/README.md`
-  documents the install + dev + build flow. The full integration
-  acceptance ("`npm run dev` opens an Electron window…") requires
-  `npm install --include=optional` plus a real run; tracked as
-  Phase 2.3a.6 Playwright integration coverage.
+- [x] The renderer permits the pinned Pyodide loader from jsDelivr for
+      explicit Python runs. The preload runs under Electron's sandbox.
+- [x] The `validate-editor-desktop` CI job type-checks, builds and runs
+      unit tests and the Electron suite under a Linux virtual display.
 
 #### 2.3a.2 Source editor + live preview — **shipped**
 
@@ -557,8 +542,8 @@ second).
   requires hardware token + ~$300/year cert. Add the secrets in
   GitHub Actions and the next tagged release auto-signs. Until
   then: unsigned installers ship, with the SmartScreen / Gatekeeper
-  warning documented in the README. Icon artwork is a 1×1 placeholder
-  PNG / ICO; `build-resources/README.md` flags the swap-out.
+  warning documented in the README. The shared vector and icon generator
+  live under `tools/icons`.
   **Acceptance:** a tagged release produces three signed installers
   in GitHub Releases that auto-update each other on subsequent
   tags.
@@ -726,8 +711,8 @@ is independent — sequence by user demand, not by checklist order.
       a Phase 2.3b.3 cross-reference that hadn't been rolled up).
       `cli/src/commands/snapshot.ts` + `cli/src/lib/snapshots.ts`.
 
-  **Depends on:** 2.3a.2. Algorithm + read side shipped 2026-04-24;
-  UI surface and writer CLI deferred.
+  The editor compares a draft with any reconstructed snapshot. The CLI
+  writes new snapshots.
 
 #### 2.3b.4 Peer-review annotation layer
 
@@ -778,11 +763,7 @@ is independent — sequence by user demand, not by checklist order.
       on every root annotation; clicks delegate from `index.ts`,
       prompt for body text, call createAnnotation, persist via IPC,
       refresh panel. Reply chains stay flat (replies don't get their
-      own Reply button). 9 new vitest cases (28 total in
-      `annotations.test.ts` + 2 added to `annotations-render.test.ts`,
-      394/394 editor-desktop suite). Comment / accept / reject
-      creation flows are deferred — they need text-selection UX
-      (target-quote selectors) that's a 2.3b.4.4 follow-up.
+      own Reply button). The editor can also sign manuscript-level decisions.
 - [x] **`--role=public|editor` flag** — done 2026-04-25
       (Phase 2.3b.4.3). Main process parses `--role=<v>` from
       `process.argv` (`parseLaunchRole` in
@@ -795,13 +776,9 @@ is independent — sequence by user demand, not by checklist order.
       is a usability layer, not a security boundary — public
       archives still must not carry confidential comments per the
       spec's recommendation.
-- [ ] **Cryptographic signing of annotations** (Phase 2.3b.4.4
-      follow-up). Reply persistence currently writes unsigned
-      annotations; spec requires editor-decision motivations to
-      carry an ed25519 signature in
-      `security/signatures.json`. Hard stop on this PR: signing
-      requires key-management UX (where does the user's signing
-      key live? OS keychain? generated locally? imported?).
+- [x] The editor saves comments on selected text with a W3C `TextQuoteSelector`.
+      It checks that the selection and its context occur in the saved manuscript.
+- [x] Detached Ed25519 annotation signatures in `spec/annotations.md`. The editor requires a signing key for acceptance, rejection and changes requested. Replies may be unsigned. Verification binds decisions to manuscript and manifest bytes. A signing key alone does not establish editorial authority.
 
   **Depends on:** 2.3a.2 + signature integration.
   **NOT a real-time collaboration feature.** Asynchronous threaded
@@ -890,7 +867,7 @@ is independent — sequence by user demand, not by checklist order.
       entries sorted alphabetically by path for stable
       content-hashing.
 - [x] **IPC wiring** — `variants:encode` channel
-      (`preload.ts` → `main.ts` ipcMain handler → `encodeVariants`).
+      (`preload.cts` → `main.ts` ipcMain handler → `encodeVariants`).
       Renderer hands `{sources: [path, bytes][], plan: PlanEntry[]}`;
       main returns the encoded payloads. Sharp-not-installed surfaces
       cleanly through to the renderer's status text rather than
@@ -978,21 +955,11 @@ Replace the Chrome-only extension with a universal one.
       MV3 with `browser_specific_settings.gecko` for Firefox compat.
       Code ships at `browser-extension/{background,content,popup,viewer}/`.
       Service-worker background, content-script link detector, popup, viewer.
-- [x] Intercepts via `declarativeNetRequest` + content-script link
-      detection (covers both correct-MIME and `octet-stream` cases).
-      The `<mdz-viewer>` web component integration is the next milestone
-      (currently the extension's viewer page uses inline rendering).
-- [ ] Published to all 4 addon stores — pending real icon artwork
-      (currently 1×1 transparent PNG placeholders per
-      `browser-extension/icons/README.md`) + bundled `<mdz-viewer>`.
-- [x] Firefox reproducible-build instructions at
-      `browser-extension/REPRODUCIBLE_BUILD.md`. CI runs `node --test
-      browser-extension/test/manifest.test.js` (13 cases: MV3
-      structure, permissions hygiene, CSP correctness, every
-      referenced file exists, all .js passes `node --check`,
-      popup.html refs resolve) + verifies the doc stays in sync.
-      Full reproducible-build CI (zip + sha256 verification) lands
-      when the bundler is wired in.
+- [x] Navigation redirects and content-script detection open the bundled
+      `<mdz-viewer>`. The ZIP includes 16, 48 and 128 pixel icons.
+- [x] Reproducible build instructions in `browser-extension/REPRODUCIBLE_BUILD.md`.
+      CI compares independent builds and tests the extracted extension in Chromium.
+- [ ] Submit to the four addon stores after platform review.
 
 ---
 
@@ -1028,7 +995,7 @@ enforcement. Fix this before any real adoption.
       this commit:
       `content-hash-mismatch` (document.content_id ≠ inflated bytes),
       `manifest-checksum-mismatch` (security.integrity.manifest_checksum wrong),
-      `manifest-missing-mdx-version` (required-field absence).
+      `manifest-missing-mdz-version` (required-field absence).
       Per-asset `content_hash` mismatch fixtures gated on
       growing the `verify` command's per-asset check
       (currently only checks `manifest_checksum`). Wired into
@@ -1036,8 +1003,8 @@ enforcement. Fix this before any real adoption.
 
 ### 3.3 Accessibility conformance suite
 
-- [ ] 50 fixtures covering WCAG 2.2 AA success criteria
-- [ ] Tools: axe-core + pa11y run against `<mdz-viewer>` rendering of each fixture
+- [x] 50 viewer fixtures covering selected WCAG criteria, including negative controls and keyboard checks.
+- [x] Run axe-core and Pa11y against the rendered component in `tests/accessibility/run_viewer.mjs`. Automated results and manual review boundaries are recorded in `tests/accessibility/README.md`.
 - [ ] Publish an accessibility conformance report with the v1.0 viewer release.
 
 ---
@@ -1049,9 +1016,10 @@ enforcement. Fix this before any real adoption.
 Prioritize by where our niche lives:
 
 - [x] Rust (`mdz`) — ships at `bindings/rust/` (0.1.0-alpha). Archive open + integrity + signature-chain structural verification, 13 integration tests, CI-validated default + no-default feature builds.
-- [ ] Swift — iOS reader
-- [ ] Kotlin — Android reader
-- [ ] Go — CLI tools, academic publishing backends
+- [x] Swift reader for iOS projects, packaged with SwiftPM and tested on Linux.
+- [x] Kotlin reader for Android projects, tested on the JVM.
+- [x] Go archive reader for CLI and backend use.
+- See `bindings/README.md` for alpha API scope and the shared archive checks. Native mobile testing remains a release gate.
 
 Each must pass the conformance suite to ship a 1.0.
 
@@ -1059,9 +1027,9 @@ Each must pass the conformance suite to ship a 1.0.
 
 - [x] Pandoc Lua filter — ships at `integrations/pandoc/mdz-filter.lua`. Handles `::cell`, `::output`, `::include`, `::fig`, `::ref`, `::cite`. Golden-output fixture pack + CI job. Does NOT include `pandoc --to mdz` / `--from mdz` custom-format registrations (those require native pandoc format registration, not a lua filter) — filter approach was chosen as lower-complexity.
 - [x] VS Code extension — ships at `integrations/vscode/` (0.1.0-alpha). Commands: view / preview / validate / import-ipynb / export-jats / verify. Syntax highlighting via TextMate grammar. 17 unit tests cover the pure helpers + `runCliCore`. Directive IntelliSense via tree-sitter wiring is NOT yet implemented.
-- [ ] Overleaf integration
-- [ ] Zotero plugin
-- [ ] arXiv submission bridge
+- [x] Overleaf project ZIP import and export in `integrations/overleaf/project.py`.
+- [x] Zotero 7 CSL-JSON import and export translator in `integrations/zotero`.
+- [x] Local arXiv submission bundle and review metadata in `integrations/arxiv/submission.py`. Submission remains a separate author action.
 
 ### 4.3 Real-world corpus
 
@@ -1075,8 +1043,8 @@ For large documents (embedded videos, high-res figures), full-ZIP-into-memory
 is a real constraint.
 
 - [x] Research — `docs/proposals/streaming.md` ships with the HTTP-Range strategy, prerequisites, prior-art comparison, and resolutions to the three open questions (signature verification via eager-manifest + deferred-asset + `mdz-asset-unverified` sentinel; cache bound to origin MUST NOT; streaming writes out-of-scope until Phase 5+).
-- [ ] Viewer update: fetch asset bytes on-demand via HTTP range requests — implementation pending. Affects `packages/mdz-viewer/src/archive.ts`.
-- [ ] Editor update: lazy video load — defer fetching `::video[src]` bytes from the open archive until the user scrolls the cell into view. The editor itself shipped Phase 2.3a.1; this is an asset-loading optimization on top of the existing renderer. Affects `editor-desktop/src/renderer/editor-pane.ts` (intersection-observer hook).
+- [x] Opt-in HTTP range requests and deferred media loading in `packages/mdz-viewer/src/archive.ts`.
+- [x] Desktop editor defers extracting video entries until viewport demand and restores unmodified clips on save. Compressed source bytes remain in memory.
 
 ### 4.5 Delta encoding for versions
 
@@ -1113,8 +1081,8 @@ against its parent, not a full copy. Relevant once documents commonly have >20 v
       `run_history_conformance.js` walks every fixture and asserts
       the declared `kind: positive|negative` behaviour against the
       CLI's snapshots lib. Wired into `validate-cli` CI job.
-- [ ] **arXiv-corpus measurement** of the 20% delta-vs-full
-      threshold. Gated on the Phase 4.3 100-paper run.
+- [x] Local TeX and notebook conversion with consecutive-revision measurements in `tools/corpus-fetcher/measure.ts`. Synthetic tests exercise both storage strategies.
+- [ ] Measure the 20% target on actual revisions from the licensed 100-paper corpus.
 
 ---
 
@@ -1143,14 +1111,14 @@ cycle skipped. Items are split by origin so credit + blame are clear.
 
 - [x] **Pandoc golden-output fixture pack** — 4 input fixtures + `run.sh` diff runner at `integrations/pandoc/tests/`; CI runs it unconditionally. Pinned expected output for `01-plain-paragraph`; required-pin enforcement rejects future fixtures that forget their pin. Runner distinguishes PANDOC-CRASH from empty-output.
 - [x] **VS Code extension functional tests** — 17 node:test cases at `integrations/vscode/test/{helpers,runCliCore}.test.js` covering `buildPreviewHtml` (truncation, XSS via theme attribute, HTML escaping) and `runCliCore` (argv-not-shell, in-flight dedupe, err.code fallback, cleanup).
-- [x] **Cross-implementation parity harness** — Rust↔TS direction shipped at `tests/parity/rust_ts_manifest_parity.py` + `bindings/rust/examples/parity_dump.rs`; CI runs it against `examples/example-document.mdx`. The Python↔TS direction called for in Phase 1.3 is still open.
+- [x] **Cross-implementation parity harness** — Rust↔TS direction shipped at `tests/parity/rust_ts_manifest_parity.py` + `bindings/rust/examples/parity_dump.rs`; CI runs it against `examples/example-document.mdz`. The Python↔TS direction called for in Phase 1.3 is still open.
 - [x] **Rust integration tests — additional chain cases** — shipped at `bindings/rust/tests/archive_integration.rs`: valid multi-entry chain, tampered prev_hash, manifest_checksum mismatch, blake3 unsupported, locale strict-error, 5 closed Role variants, 5 custom Role forms, FeatureDisabled on all 3 methods.
 
 ### 4.6.3 Skipped deprecations + spec follow-ups
 
 - [x] **`checksum` → `content_hash` louder deprecation:**
   - [x] Spec §9.3.1 paragraph — ships.
-  - [x] `@deprecated` JSDoc on `MDXAssetEntry.checksum` — ships with removal version v3.0.
+  - [x] `@deprecated` JSDoc on `MDZAssetEntry.checksum` — ships with removal version v3.0.
   - [x] `DeprecationWarning` from `compute_checksum` — ships (using stdlib `warnings.warn`; respects user filters). `compute_content_hash` is the silent replacement. The warning fires on the write path (when someone calls `compute_checksum`), not yet on the read path (loading a v2.0 manifest that declares `checksum` without `content_hash`) — a load-time warn is a separate follow-up.
 - [x] **Streaming proposal open questions** — resolved in `docs/proposals/streaming.md`:
       Q1 eager-manifest-checksum + deferred-asset-hash + `mdz-asset-unverified` sentinel class;
@@ -1163,26 +1131,12 @@ cycle skipped. Items are split by origin so credit + blame are clear.
 
 ### 4.6.4 Phase 0 / 1 items claimed done but unverified
 
-- [x] **Repository `.mdx` → `.mdz` audit** — done 2026-04-25 by an
-      RLM-driven grep-pass: 692 references across 107 files,
-      classified as legitimate dual-extension support (per the
-      2027-01-01 deprecation policy), historical CHANGELOG /
-      spec entries, or deferred-rename paths
-      (`implementations/{ts,py}/mdx_format.{ts,py}`). Two
-      stale-and-renameable hits found + fixed: `cli/package.json`
-      `name`/`bin` and `spec/profiles/api-reference-v1.json` URLs.
+- [x] Reference modules, specs, fixtures and CLI now use MDZ. Reader compatibility is documented in `spec/compatibility.md`.
 - [ ] **npm `@mdz-format` scope reservation** — not verified.
 - [x] **Spec prose-grammar removal** — verified done 2026-04-25:
       no fenced ABNF blocks outside `spec/grammar/mdz-directives.abnf`
       duplicate the directive grammar.
-- [ ] **Chevrotain TypeScript parser** — audit 2026-04-24 found ZERO
-      `chevrotain` references in `implementations/` or `spec/`. The
-      Phase 1.2 ROADMAP item "New TypeScript parser built on Chevrotain"
-      is NOT done. Action: either ship Chevrotain (estimated 2–4 weeks)
-      or downgrade the spec to "Lark (Python) is the reference parser;
-      TS consumers use the regex-based legacy parser until Phase 2.3".
-      Preferred path: downgrade + revisit in Phase 2.3 when the editor
-      build needs a real TS parser anyway.
+- [x] Chevrotain attribute parsing and block parity implemented. See Phase 1.2.
 - [x] **`.expected.json` per conformance fixture** — audit 2026-04-24:
       52 fixtures under `tests/conformance/{positive,negative,roundtrip,
       edge}` (the 53rd `.md` file under `tests/conformance/` is the
@@ -1210,11 +1164,11 @@ cycle skipped. Items are split by origin so credit + blame are clear.
 
 ### 4.6.5 Accessibility conformance expansion
 
-- [ ] **A11y fixtures 5 → 50** — expanded 5 → 23 on d6859f0 (structural rules) and 23 → 30 on 2026-04-25 with the Phase 3.3b axe-core scaffold: `tests/accessibility/run_axe.js` (Playwright + axe-core runner) plus 7 browser-criterion fixtures under `tests/accessibility/fixtures-axe/` covering color-contrast (1.4.3 fail + ok), form-label (1.3.1/4.1.2 fail + ok), button-name (4.1.2), link-name on icon-only links (1.1.1/2.4.4/4.1.2), landmark-one-main (1.3.1). **Remaining 20 fixtures** are tracked as Phase 3.3b expansion: keyboard navigation (2.1.1), focus visible (2.4.7), ARIA labelling on interactive elements, table semantics (`<th scope>` patterns), video captions (1.2.2), language-of-parts (3.1.2). The runner is opt-in (`npm run test:a11y-real`); CI promotion happens when the fixture-pack count justifies the Playwright/Chromium install cost.
+- [x] The browser suite runs 50 document fixtures and seven isolated HTML checks. See Phase 3.3.
 
 ### 4.6.6 CI hygiene
 
-- [ ] **Dependabot 5 moderate vulnerabilities on master** — package.json bumps landed on b498682 (vite `^5.4.19`, vitest `^2.1.9`, wrangler `^3.114.14`) to pull in patched esbuild / undici transitive deps. **Verified 2026-04-24 via `gh api dependabot/alerts`: 5 alerts still report "open"** (vite #7/#14, undici #10/#11, esbuild #8). Package-lock files are not committed, so Dependabot cannot re-scan until the next install cycle. Commitment accepted; listed as partial-done pending a lockfile or Dependabot re-evaluation.
+- [x] Bun workspace and isolated browser tooling audits report zero advisories for the migration locks. Access to the separate GitHub alert dashboard was unavailable.
 - [x] **Node 20 actions deprecation** — resolved via
       `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true` env var at workflow
       level (commits b498682/04748bf). Forces the Node-20 pinned
@@ -1253,18 +1207,10 @@ normal completion flow.
       cell consumes. Validates against the
       `scientific-paper-v1` profile. Plus a top-level README
       explaining how to bundle into a `.mdz` and validate.
-- [x] **Viewer-hosted bundled-viewer wiring** — done 2026-04-25.
-      Three pieces:
-      `packages/mdz-viewer/tsconfig.build.json` defines the build
-      target (declarations + sourcemaps emitted to `dist/`); the
-      existing `npm run build` script picks it up. The worker.ts
-      stub comment is replaced with the canonical reference (no
-      more TODO). `wrangler.toml` gained an `[assets]` block
-      pointing at `../mdz-viewer/dist` with binding
-      `VIEWER_ASSETS`, so wrangler serves the bundle as
-      `/viewer.js`. Local dev: `npm run build -w
-      @mdz-format/viewer` then `wrangler dev` from
-      `packages/mdz-viewer-hosted`. 32/32 worker tests pass.
+- [x] The viewer build emits TypeScript declarations and a self-contained
+      `dist/viewer.js` plus the split web build. The Worker serves them through its
+      `ASSETS` binding. See `packages/mdz-viewer-hosted/README.md` for the
+      local Worker and Chromium test commands.
 - [x] **Directive label i18n** — done 2026-04-25.
       `packages/mdz-viewer/src/directives.ts` now ships
       `LABELS_BY_LANG` covering 8 languages (en/es/fr/de/it/pt/ja/zh,
@@ -1348,7 +1294,7 @@ the drift this session found."
       path-shaped string ending in a tracked extension, and
       asserts each resolves on disk or matches a basename
       somewhere in the tree (citation-style tolerance for cases
-      like `mdx_format.ts` that the doc cites bare). Wired into a
+      like `mdz_format.ts` that the doc cites bare). Wired into a
       new `validate-roadmap` CI job that runs before everything
       else. Currently 128 citations checked, 0 drifted.
 - [x] **Status-snapshot date freshness** — done 2026-04-25.
@@ -1434,36 +1380,21 @@ the drift this session found."
 
 **D. Test infrastructure + verification**
 
-- [x] **Phase 2.3a.7 Playwright integration scaffold** — done
-      2026-04-25. Scaffold landed at `editor-desktop/e2e/` with
-      `editor-desktop/playwright.config.ts` (single Electron
-      project, one worker, 30s timeout) and an electron-launch
-      fixture (`e2e/fixtures/electron-app.ts`) that probes for
-      the built main bundle and skips cleanly when Electron isn't
-      installed. `e2e/smoke.spec.ts` is the always-on baseline
-      (window mounts + `window.editorApi` 8-method surface
-      check). The remaining specs ship `.skip`-marked so the
-      test surface is reviewable: `open-save-roundtrip.spec.ts`,
-      `picker-modals.spec.ts` (9 directives), `compare-modals.spec.ts`
-      (versions + locales), `cell-runner.spec.ts` (per-cell ▶ +
-      Pyodide CDN). Renderer sets `body[data-mdz-ready='1']` once
-      bootstrap completes so the fixture can wait deterministically.
-      `@playwright/test` is in `optionalDependencies`; CI keeps the
-      existing typecheck + vitest validation. Phase 2.3a.7.1 will
-      build the fixture archive that unblocks the `.skip` stubs.
-- [x] **Verify viewer build pipeline emits `dist/index.js`
-      end-to-end** — done 2026-04-25. New `validate-viewer-build`
-      CI job runs `bun run build` in the viewer package + asserts
-      `dist/index.js` and `dist/index.d.ts` are emitted; greps
-      the compiled `dist/mdz-viewer.js` for `customElements` to
-      verify the custom-element registration survives compilation.
-      `packages/mdz-viewer-hosted/src/worker.ts` updated: the
-      stub script-tag now imports the URL matching the package's
-      `main` field instead of the speculative viewer path; the
-      entry point is `packages/mdz-viewer/src/index.ts`. Locally verified: `tsc -p tsconfig.build.json`
-      emits 11 .js + 11 .d.ts files; `dist/index.js` exists;
-      `dist/mdz-viewer.js` references `customElements` twice
-      (define + get).
+- [x] **Phase 2.3a.7 desktop end-to-end tests.** Playwright launches
+      the built Electron app with a sandboxed CommonJS preload
+      (`preload.cts` → `preload.cjs`). The smoke tests check the window
+      and exposed IPC methods. Using `e2e/fixtures/sample.mdz`, the
+      suite exercises open/save/reopen, 11 directive insertion scenarios,
+      snapshot reconstruction, selection comments, legacy conversion and synchronized English/French scrolling.
+      See the [Linux test instructions](editor-desktop/README.md#desktop-end-to-end-tests-on-linux).
+- [x] **Python cell scenarios.** Playwright routes requests to the pinned
+      `pyodide@0.26.4` development dependency and checks the output in
+      source and preview. A second test aborts the CDN request and checks
+      that the source stays unchanged and the Run button remains enabled.
+- [x] **Linux UI checks in CI.** Build the desktop editor and run the
+      Playwright suite under Xvfb with the native Electron binary.
+- [x] CI checks the viewer's module, declarations and custom element
+      registration. The browser bundle build rejects unresolved imports.
 - [x] **Phase 3.2 follow-up: per-asset `content_hash` mismatch**
       — done 2026-04-25. Extended `mdz verify` with a new
       `checkAssetHashes` pass that walks every
@@ -1532,38 +1463,19 @@ Only after there's real adoption:
 
 - [ ] W3C Community Group (lightweight) → W3C Working Group (heavyweight)
 - [ ] Publish spec at `mdz-format.org/spec/` with per-version archive
-- [ ] Formal change process: RFC repo, tagged releases, errata tracking
+- [x] Formal change process in `docs/governance/RFC_PROCESS.md`, draft RFC in `docs/rfcs/0001-mdz-canonical-names.md`, and corrections register in `spec/errata.md`.
+- [ ] Review the RFC and tag approved releases.
 - [ ] Trademark the MDZ logo/wordmark if uptake warrants it
 
 ---
 
-## Immediate next steps (this week / month)
+## Next steps for maintainers
 
-If this roadmap is approved, the first concrete actions are:
-
-1. **Decide the funding model** (`docs/FUNDING.md`) — this gates everything
-   else because it determines Phase 2 scope. Can be decided in a week;
-   execution (grant application, sponsor outreach) runs parallel to everything
-   below.
-2. **Write `docs/COMPETITIVE.md`** — honest comparison against Quarto, Jupyter
-   Book, Curvenote, Manubot, Stencila. If this document can't clearly name
-   MDZ's differentiators *today*, the roadmap is an expensive way to learn
-   nothing — rewrite the positioning first.
-3. **Merge rename PR** — touch every file, every URL, every type name; update
-   CLAUDE.md from "Markdown eXtended Container" to "Markdown Zipped Container."
-4. **Publish the revised `STATUS` banner** in README ("experimental research
-   project; tooling is pro-grade; format is not production-stable").
-5. **Ship the formal grammar draft** as `spec/grammar/mdz-directives.abnf`
-   — plan ≤2 weeks of work, not "3 days" (the prior estimate assumed no
-   iteration with the parser rebuild; realistically it co-evolves).
-6. **Start on `<mdz-viewer>` skeleton** — this is a 3-month build for the
-   core shell; math/highlight/video lazy-loaded over months 3–6.
-7. **Survey ≥20 potential users** (arXiv/Zenodo/OSF regulars, journal
-   production editors) on the scientific-paper positioning — validate the
-   niche AND the JATS-XML requirement before building for it.
-8. **Draft `spec/directives/cite-and-ref.md`** — cross-reference + citation
-   directives must land in v2.1 before the Phase 2 viewer ships, or the
-   viewer can't render real papers.
+The [external milestone tracker](https://github.com/danielsimonjr/mdz/issues/45)
+covers publishing, funding, field tests and standards approval. Use the
+[competitive comparison](docs/COMPETITIVE.md) and [funding options](docs/FUNDING.md)
+when planning the first pilot with authors and editors. Record consent,
+archive provenance and test results before reporting adoption.
 
 ---
 

@@ -17,7 +17,7 @@ Descriptor shape:
   "kind": "negative",
   "title": "human-readable name",
   "rationale": "why this archive is broken",
-  "manifest": { "mdx_version": "2.0.0", "document": { "...": "..." } },
+  "manifest": { "mdz_version": "2.0.0", "document": { "...": "..." } },
   "files": {
     "document.md": "# content\n",
     "assets/data.csv": "x,y\n1,2\n"
@@ -48,5 +48,5 @@ two harnesses cover orthogonal layers.
 |---|---|
 | `content-hash-mismatch` | manifest declares `document.content_id` whose hash doesn't match the inflated `document.md` |
 | `manifest-checksum-mismatch` | `security.integrity.manifest_checksum` is wrong — the verify command MUST reject as the integrity anchor is broken |
-| `manifest-missing-mdx-version` | required field `mdx_version` is absent — verifier MUST reject with a clear field-missing error |
+| `manifest-missing-mdz-version` | required field `mdz_version` is absent — verifier MUST reject with a clear field-missing error |
 | `asset-hash-mismatch` | `manifest.assets.data[0].content_hash` doesn't match the actual asset bytes — Phase 4.6.9 extended the verify command to walk per-asset hashes; this fixture confirms the rejection path |

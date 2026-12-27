@@ -41,8 +41,8 @@ def test_include_local_path() -> None:
     # Second: path + fragment
     assert includes[1]["target"] == "chapter-2.md", includes[1]
     assert includes[1].get("fragment") == "#section-3", includes[1]
-    # Third: mdx:// target with content_hash
-    assert includes[2]["target"].startswith("mdx://"), includes[2]
+    # Third: mdz:// target with content_hash
+    assert includes[2]["target"].startswith("mdz://"), includes[2]
     assert includes[2].get("content_hash") == "sha256:abc123", includes[2]
 
 
@@ -123,14 +123,14 @@ def test_comprehensive_example_manifest_validates() -> None:
     import json
     import zipfile
 
-    mdx_path = REPO_ROOT / "examples" / "v2" / "comprehensive.mdx"
-    assert mdx_path.exists(), (
-        f"Missing: {mdx_path}. "
+    mdz_path = REPO_ROOT / "examples" / "v2" / "comprehensive.mdz"
+    assert mdz_path.exists(), (
+        f"Missing: {mdz_path}. "
         "Run `python implementations/python/create_v20_example.py` first."
     )
-    with zipfile.ZipFile(mdx_path, "r") as zf:
+    with zipfile.ZipFile(mdz_path, "r") as zf:
         manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
-    assert manifest["mdx_version"] == "2.0.0"
+    assert manifest["mdz_version"] == "2.0.0"
     assert manifest["document"]["profile"].endswith("/api-reference/v1")
     # v2.0 features present
     assert "locales" in manifest["content"]
@@ -148,8 +148,8 @@ def test_comprehensive_example_archive_ordering() -> None:
     """Per v2.0 §10.2, manifest.json must be the first entry."""
     import zipfile
 
-    mdx_path = REPO_ROOT / "examples" / "v2" / "comprehensive.mdx"
-    with zipfile.ZipFile(mdx_path, "r") as zf:
+    mdz_path = REPO_ROOT / "examples" / "v2" / "comprehensive.mdz"
+    with zipfile.ZipFile(mdz_path, "r") as zf:
         names = zf.namelist()
     assert names[0] == "manifest.json", f"expected manifest.json first, got: {names[0]}"
     # document.md should be among the first few entries (entry points)
@@ -162,8 +162,8 @@ def test_comprehensive_example_content_addressed_duplicate() -> None:
     be byte-identical to the human-readable one."""
     import zipfile
 
-    mdx_path = REPO_ROOT / "examples" / "v2" / "comprehensive.mdx"
-    with zipfile.ZipFile(mdx_path, "r") as zf:
+    mdz_path = REPO_ROOT / "examples" / "v2" / "comprehensive.mdz"
+    with zipfile.ZipFile(mdz_path, "r") as zf:
         img_bytes = zf.read("assets/images/cell-fig.png")
         # Find the by-hash entry that matches
         hash_entries = [n for n in zf.namelist() if n.startswith("assets/by-hash/sha256/")]

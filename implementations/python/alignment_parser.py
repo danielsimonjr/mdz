@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Reference Markdown parser for MDX v1.1 + v2.0.
+"""Reference Markdown parser for MDZ v1.1 + v2.0.
 
 Implements the block-attribute and alignment grammar from
-`spec/MDX_FORMAT_SPECIFICATION_v1.1.md` §4.4 plus the v2.0 directives
+`spec/MDZ_FORMAT_SPECIFICATION_v1.1.md` §4.4 plus the v2.0 directives
 (`::cell`, `::output`, `::include`) from
-`spec/MDX_FORMAT_SPECIFICATION_v2.0.md` §11 and §12.
+`spec/MDZ_FORMAT_SPECIFICATION_v2.0.md` §11 and §12.
 
 v1.1 block-attribute grammar:
 

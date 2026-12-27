@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """Integration test that the CLI accepts both .mdz and .mdx archives.
 
-Backward-compat promise: readers MUST accept both extensions through
-2027-01-01. This test exercises the CLI's branch in `cli/src/index.ts`
-by running the `info` command against both forms of the same archive.
-If someone removes the `.endsWith('.mdx')` clause, this test fails.
+The info command reads both versions of the manifest.
 """
 
 from __future__ import annotations
 
 import io
-import shutil
+import tempfile
+import json
+import zipfile
 import subprocess
 import sys
 from pathlib import Path
@@ -23,7 +22,7 @@ if sys.platform == "win32" and hasattr(sys.stdout, "buffer"):
 # The CLI entry is TypeScript since the Bun migration, so it is spawned with
 # `bun`, not `node`.
 CLI_ENTRY = REPO_ROOT / "cli" / "src" / "index.ts"
-SOURCE_MDX = REPO_ROOT / "examples" / "example-document.mdx"
+SOURCE_MDZ = REPO_ROOT / "examples" / "example-document.mdz"
 
 
 def _run_info(path: Path) -> tuple[int, str]:
@@ -39,28 +38,23 @@ def _run_info(path: Path) -> tuple[int, str]:
 
 
 def test_cli_info_accepts_legacy_mdx() -> None:
-    """The original extension — must keep working through 2027-01-01."""
-    assert SOURCE_MDX.exists(), f"Fixture missing: {SOURCE_MDX}"
-    code, output = _run_info(SOURCE_MDX)
-    assert code == 0, f"info returned {code}; output:\n{output}"
-    assert "MDX Document Information" in output or "MDZ" in output
-    assert "Title:" in output
+    with tempfile.TemporaryDirectory() as tmp:
+        legacy = Path(tmp) / "example.mdx"
+        with zipfile.ZipFile(SOURCE_MDZ) as src, zipfile.ZipFile(legacy, "w") as dst:
+            manifest = json.loads(src.read("manifest.json"))
+            manifest["mdx_version"] = manifest.pop("mdz_version")
+            for name in src.namelist():
+                dst.writestr(name, json.dumps(manifest) if name == "manifest.json" else src.read(name))
+        code, output = _run_info(legacy)
+        assert code == 0, output
+        assert "MDZ Document Information" in output
+        assert manifest["mdx_version"] in output
 
 
 def test_cli_info_accepts_mdz_extension() -> None:
-    """Create a .mdz by copying the .mdx fixture — readers MUST treat
-    them identically. This catches a regression that would restrict CLI
-    input to one extension or the other."""
-    assert SOURCE_MDX.exists()
-    mdz_copy = REPO_ROOT / "examples" / "_test-dual-extension.mdz"
-    try:
-        shutil.copy2(SOURCE_MDX, mdz_copy)
-        code, output = _run_info(mdz_copy)
-        assert code == 0, f"info on .mdz returned {code}; output:\n{output}"
-        assert "Title:" in output
-    finally:
-        if mdz_copy.exists():
-            mdz_copy.unlink()
+    code, output = _run_info(SOURCE_MDZ)
+    assert code == 0, output
+    assert "Title:" in output
 
 
 def test_cli_rejects_unknown_extension() -> None:
@@ -99,7 +93,7 @@ TESTS = [
 def main() -> int:
     # Need the CLI's deps installed
     if not (REPO_ROOT / "cli" / "node_modules").exists():
-        print("  [SKIP] cli/node_modules not found; run `cd cli && npm install`")
+        print("  [SKIP] cli/node_modules not found; run `cd cli && bun install`")
         return 0
     passed = 0
     failed: list[str] = []

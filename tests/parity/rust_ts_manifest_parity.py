@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cross-implementation parity harness: Rust binding vs TypeScript writer.
 
-Walks an `.mdx` / `.mdz` archive written by the TypeScript / Python
+Walks a `.mdz` archive written by the TypeScript / Python
 reference impl, has the Rust binding parse it and re-emit the canonical
 manifest JSON, and compares the parsed Rust output against the declared
 manifest JSON byte-for-byte (after normalisation).
@@ -12,7 +12,7 @@ TypeScript writer emitted a field the Rust binding rejects, this fails
 before any user notices.
 
 Usage:
-    python tests/parity/rust_ts_manifest_parity.py examples/example-document.mdx
+    python tests/parity/rust_ts_manifest_parity.py examples/example-document.mdz
 
 Exit 0 on parity; non-zero on divergence with a diff.
 """
@@ -36,7 +36,7 @@ def extract_manifest(archive: Path) -> dict:
 def rust_typed_subset(manifest: dict) -> dict:
     """Project the manifest to the subset the Rust binding types.
 
-    The Rust binding only mirrors a subset of fields (mdx_version,
+    The Rust binding only mirrors a subset of fields (mdz_version,
     document.{id,title,created,modified,content_id,subtitle,language,
     license,authors}, content.{entry_point,locales}, security). Other
     fields land in `extra`. Parity here means: the typed subset round-
@@ -45,7 +45,7 @@ def rust_typed_subset(manifest: dict) -> dict:
     doesn't derive yet).
     """
     typed = {
-        "mdx_version": manifest.get("mdx_version"),
+        "mdz_version": manifest.get("mdz_version"),
         "document": {
             k: manifest.get("document", {}).get(k)
             for k in (
@@ -125,7 +125,7 @@ def main(argv: list[str]) -> int:
     allow_skip = "--allow-skip" in argv
     positional = [a for a in argv[1:] if not a.startswith("--")]
     if len(positional) != 1:
-        print(f"Usage: {argv[0]} [--allow-skip] <archive.mdx|mdz>", file=sys.stderr)
+        print(f"Usage: {argv[0]} [--allow-skip] <archive.mdz>", file=sys.stderr)
         return 2
     archive = Path(positional[0]).resolve()
     if not archive.exists():

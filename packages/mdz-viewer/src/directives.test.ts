@@ -402,19 +402,18 @@ describe("::include archive-aware resolution", () => {
     expect(out).toMatch(/a\.md.*b\.md.*a\.md/);
   });
 
-  it("caps recursion depth (MAX_INCLUDE_DEPTH=10)", () => {
-    // Build a 15-deep chain.
+  it("allows eight nested includes and rejects the ninth", () => {
     const entries = new Map<string, Uint8Array>();
     const enc = new TextEncoder();
-    for (let i = 0; i < 15; i++) {
-      const next = i + 1 === 15 ? "leaf" : `::include[target=ch${i + 1}.md]`;
+    for (let i = 1; i <= 9; i++) {
+      const next = i === 9 ? "leaf" : `::include[target=ch${i + 1}.md]`;
       entries.set(`ch${i}.md`, enc.encode(next));
     }
-    const out = processDirectives("::include[target=ch0.md]", {
-      references: NO_REFS,
-      archiveEntries: entries,
-    });
-    expect(out).toContain("MAX_INCLUDE_DEPTH=10");
+    const opts = { references: NO_REFS, archiveEntries: entries };
+    expect(processDirectives("::include[target=ch2.md]", opts)).toContain("leaf");
+    const out = processDirectives("::include[target=ch1.md]", opts);
+    expect(out).toContain("MAX_INCLUDE_DEPTH=8");
+    expect(out).not.toContain("leaf");
   });
 
   it("refuses external (URL) includes without a content_hash", () => {
@@ -436,13 +435,63 @@ describe("::include archive-aware resolution", () => {
     expect(out).not.toContain("mdz-include-missing");
   });
 
-  it("flags fragment-bearing includes as fragment-unsupported (v0.1 honest gap)", () => {
-    const entries = makeEntries({ "methods.md": "Body." });
-    const out = processDirectives(
-      `::include[target=methods.md fragment=intro]`,
-      { references: NO_REFS, archiveEntries: entries },
-    );
-    expect(out).toContain("mdz-include-fragment-unsupported");
+  it("selects a heading slug, includes subsections and stops at the next sibling", () => {
+    const entries = makeEntries({
+      "methods.md": [
+        "# Earlier", "::include[target=missing.md]", "## Sample *Methods*!",
+        "Visible", "### Detail", "::include[target=detail.md]",
+        "## More", "Excluded", "# Last",
+      ].join("\r\n"),
+      "detail.md": "Nested prose.",
+    });
+    const html = renderMarkdown('::include[path="methods.md" fragment="#sample-methods"]', {
+      resolveAsset: () => null, references: NO_REFS, archiveEntries: entries,
+    });
+    expect(html).toContain("<h2>Sample <em>Methods</em>!</h2>");
+    expect(html).toContain("Nested prose.");
+    expect(html).not.toMatch(/Earlier|Excluded|Last|missing\.md/);
+  });
+
+  it("uses explicit IDs, brace precedence and a shallower section boundary", () => {
+    const entries = makeEntries({
+      "a.md": "# Top\n\n## Renamed {#keep}\n\nFirst\n\n# End\n\nSecond",
+    });
+    const out = processDirectives('::include[target=a.md fragment=top]{fragment="#keep"}', {
+      references: NO_REFS, archiveEntries: entries,
+    });
+    expect(out).toContain("First");
+    expect(out).not.toMatch(/Top|Second/);
+  });
+
+  it("supports duplicate Setext heading slugs and a path suffix", () => {
+    const entries = makeEntries({ "a.md": "Title\n=====\n\nOne\n\nTitle\n=====\n\nTwo" });
+    const out = processDirectives("::include[target=a.md#title-1]", {
+      references: NO_REFS, archiveEntries: entries,
+    });
+    expect(out).toContain("Two");
+    expect(out).not.toContain("One");
+  });
+
+  it("ignores headings and include examples inside fenced code", () => {
+    const entries = makeEntries({
+      "a.md": "~~~\n# Intro\n~~~\n\n# Intro\n\n```md\n# Next\n::include[target=secret.md]\n```\n\nAfter",
+      "secret.md": "Excluded",
+    });
+    const out = processDirectives("::include[target=a.md fragment=#intro]", {
+      references: NO_REFS, archiveEntries: entries,
+    });
+    expect(out).toContain("After");
+    expect(out).toContain("::include[target=secret.md]");
+    expect(out).not.toMatch(/~~~|Excluded/);
+  });
+
+  it("shows a missing-fragment marker without inlining the file", () => {
+    const out = processDirectives("::include[target=a.md fragment=intro]", {
+      references: NO_REFS, archiveEntries: makeEntries({ "a.md": "~~~\n# Intro\n~~~\n\nExcluded" }),
+    });
+    expect(out).toContain("mdz-include-missing");
+    expect(out).toContain("intro");
+    expect(out).not.toContain("Excluded");
   });
 
   it("post-include cells + cross-refs work — included content participates in numbering", () => {

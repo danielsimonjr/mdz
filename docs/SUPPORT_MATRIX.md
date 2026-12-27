@@ -23,8 +23,8 @@ Implementations covered:
 
 | ID | Path | Role |
 |---|---|---|
-| **TS** | `implementations/typescript/mdx_format.ts` | Reference TypeScript writer + reader |
-| **PY** | `implementations/python/mdx_format.py` | Reference Python writer + reader |
+| **TS** | `implementations/typescript/mdz_format.ts` | Reference TypeScript writer + reader |
+| **PY** | `implementations/python/mdz_format.py` | Reference Python writer + reader |
 | **RS** | `bindings/rust/` | Rust binding (read + verify; no writer) |
 | **VW** | `packages/mdz-viewer/` | `<mdz-viewer>` web component (read-only viewer) |
 | **HV** | `packages/mdz-viewer-hosted/` | Cloudflare Worker hosting `<mdz-viewer>` |
@@ -36,7 +36,7 @@ Implementations covered:
 
 | Field | Required | TS | PY | RS | VW | CLI | ED |
 |---|---|---|---|---|---|---|---|
-| `mdx_version` | MUST | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `mdz_version` | MUST | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `document.id` | MUST | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `document.title` | MUST | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `document.created` | MUST | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -62,9 +62,9 @@ Implementations covered:
   the type-safe API surface; they're available via `Manifest::extra`.
 - VW surfaces signatures (renders trust badges) but doesn't
   cryptographically verify them in the browser.
-- ED reads existing signatures but the comment/reply/accept
-  creation flow that would emit new signatures is Phase 2.3b.4.3
-  (deferred).
+- ED supports [detached annotation signatures](../spec/annotations.md).
+  It does not issue an archive-wide signature or establish signer identity.
+- For the read-only Go, Swift and Kotlin APIs see [reader coverage](../bindings/README.md).
 
 ## Directives (spec §6 + `spec/grammar/mdz-directives.abnf`)
 
@@ -72,8 +72,8 @@ Implementations covered:
 |---|---|---|---|---|
 | `::cell{language=…}` | ✅ | ✅ | ✅ | ✅ + ▶ Run button |
 | `::output{type=…}` | ✅ | ✅ | ✅ | ✅ |
-| `::include[target=…]` | ✅ | ✅ | ✅ archive-aware | ✅ picker |
-| `::include` external URL + `content_hash` | ✅ | ✅ | ✅ enforced | 🟡 picker UI |
+| `::include[target=…]` | ✅ | ✅ | ✅ local files and heading fragments | ✅ picker |
+| `::include` external URL + `content_hash` | ✅ | ✅ | 🟡 pin required, no network fetch | 🟡 picker UI |
 | `::fig{id=…}` | ✅ | ✅ | ✅ + i18n labels | ✅ picker |
 | `::eq{id=…}` | ✅ | ✅ | ✅ | ✅ picker |
 | `::tab{id=…}` | ✅ | ✅ | ✅ | ✅ picker |
@@ -155,20 +155,25 @@ count that justifies the ~150 MB Playwright install on every push.
 | Reply-thread building (motivation=`replying`, target=parent id) | ✅ | ✅ | ✅ | ✅ | — |
 | Trust warnings (unsigned editor decisions, unsigned author/reviewer comments) | ✅ | ✅ | 🟡 surface | ✅ | — |
 | **Reply creation flow** (`createAnnotation` factory + `annotations:save` IPC + Reply button) | — | — | — | ✅ Phase 2.3b.4.3 | — |
-| **Comment / accept / reject creation flows** (target-selecting UX) | — | — | — | ❌ Phase 2.3b.4.4 | — |
-| **Cryptographic signing of created annotations** (ed25519 + `security/signatures.json` patch) | — | — | — | ❌ Phase 2.3b.4.4 | — |
+| **Editorial decisions** (whole manuscript) | — | — | — | ✅ signed decisions | — |
+| **Cryptographic signing of created annotations** (ed25519 + `security/signatures.json` patch) | — | — | — | ✅ decisions and optional signed replies | — |
 | **`--role=public\|editor` launch flag** (filter confidential + in-progress editorial) | — | — | — | ✅ Phase 2.3b.4.3 | — |
 
 ## Editor-desktop integration tests (Phase 2.3a.7)
 
 | Capability | ED |
 |---|---|
-| Playwright + `_electron` scaffold (`editor-desktop/playwright.config.ts` + `e2e/fixtures/electron-app.ts`) | ✅ |
-| Smoke spec (window mount + 10-method contextBridge surface) | ✅ |
-| Deterministic fixture archive (`e2e/fixtures/sample.mdz` + `build-fixtures.mjs`) | ✅ Phase 2.3a.7.1 |
-| Open / save round-trip via IPC | ✅ |
-| Picker / compare / cell-runner stubs | 🟡 `.skip` (need `data-test-id` selectors, Phase 2.3a.7.2) |
-| CI integration | ❌ scaffold-only (Electron + Playwright are optional deps) |
+| Built Electron window and sandboxed preload bridge | ✅ |
+| Deterministic archive fixture and IPC open, save and reopen | ✅ |
+| Directive insertion, form validation and cursor placement | ✅ 11 picker scenarios |
+| Snapshot reconstruction and synchronized English/French scrolling | ✅ |
+| Comments on selected source | ✅ W3C text quote, saved annotation and legacy conversion |
+| Python cell execution and CDN failure handling | ✅ Local Pyodide 0.26.4 and simulated network failure |
+| CI integration | ✅ Linux build and Electron tests under Xvfb |
+
+See the [desktop test instructions](../editor-desktop/README.md#desktop-end-to-end-tests-on-linux)
+for Linux and Xvfb. This coverage applies to the built editor on Linux.
+Windows and macOS installer builds do not establish UI test coverage.
 
 ## Profiles (spec §7)
 

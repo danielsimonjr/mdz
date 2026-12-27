@@ -19,9 +19,7 @@ MDZ-compatible tools while protecting the brand from misleading uses.
 - Planned logo (currently absent; will be filed alongside the word
   marks when logo is designed)
 
-The aliases **.mdz** (file extension) and **.mdx** (legacy extension
-through 2027-01-01) are not trademark-protected — file extensions are
-generally unregistrable.
+The file extension **.mdz** is outside this trademark policy.
 
 ## Nominative fair use (allowed without permission)
 

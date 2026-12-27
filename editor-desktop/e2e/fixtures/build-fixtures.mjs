@@ -5,21 +5,19 @@
  *   editor-desktop/e2e/fixtures/sample.mdz
  *
  * The archive packs a minimal but realistic MDZ:
- *   - manifest.json declaring mdx_version 2.0.0, two locales (en/fr),
+ *   - manifest.json declaring mdz_version 2.0.0, two locales (en/fr),
  *     one image asset under `assets/images/`, and a delta-snapshots-v1
  *     extension entry.
  *   - document.md with one ::cell{language=python}, one ::fig, and a
- *     short prose body — exercises the directives the picker stubs
- *     will eventually drive.
+ *     short prose body — exercises the directives the picker and cell runner tests use.
  *   - document.fr.md as the localized counterpart.
  *   - assets/images/example.png — 1×1 transparent PNG (deterministic
  *     67-byte payload), referenced by the ::fig directive.
  *   - history/snapshots/index.json + base + one unified-diff delta —
- *     two snapshot versions (v1 + v2) so the Compare-versions stub
- *     has something to point at when 2.3a.7.2 unskips it.
+ *     two snapshot versions (v1 + v2) for the comparison tests.
  *
  * Determinism: fflate's zipSync writes entries in insertion order with
- * mtime=1980-01-01 (the ZIP epoch) by default, so re-running this
+ * an explicit mtime of 1980-01-01 (the ZIP epoch), so re-running this
  * script produces a byte-identical archive. CI can therefore commit
  * sample.mdz directly without flakes from timestamp drift.
  *
@@ -53,9 +51,9 @@ const ONE_PX_PNG = Uint8Array.from([
 ]);
 
 const MANIFEST = {
-  mdx_version: "2.0.0",
+  mdz_version: "2.0.0",
   document: {
-    id: "00000000-0000-0000-0000-0000000fixed",
+    id: "00000000-0000-0000-0000-0000000f1eed",
     title: "E2E Sample Archive",
     created: "2026-04-25T00:00:00Z",
     modified: "2026-04-25T00:00:00Z",
@@ -64,7 +62,13 @@ const MANIFEST = {
   },
   content: {
     entry_point: "document.md",
-    locales: ["en", "fr"],
+    locales: {
+      default: "en",
+      available: [
+        { tag: "en", entry_point: "document.md" },
+        { tag: "fr", entry_point: "document.fr.md" },
+      ],
+    },
   },
   assets: {
     images: [
@@ -90,8 +94,9 @@ chain.
 pixel — placeholder for fixture stability"}
 
 ::cell{language=python id=hello}
+\`\`\`python
 print("hello from the fixture")
-::end
+\`\`\`
 
 The fixture is built deterministically by
 \`editor-desktop/e2e/fixtures/build-fixtures.mjs\`; rerunning the
@@ -107,8 +112,9 @@ Variante française pour exercer le mode \`Compare-locales\`.
 transparent 1×1"}
 
 ::cell{language=python id=hello}
+\`\`\`python
 print("bonjour")
-::end
+\`\`\`
 `;
 
 // Two-snapshot chain: v1 base = original document.md, v2 delta adds a
@@ -135,7 +141,10 @@ const SNAPSHOTS_INDEX = {
 
 const V2_DOCUMENT_MD = DOCUMENT_MD + "\n_Updated for snapshot v2._\n";
 
-const V2_PATCH = `--- v1.md\n+++ v2.md\n@@ -16,3 +16,5 @@\n script; rerunning the\n script must produce a byte-identical archive (fflate uses the ZIP\n epoch for mtime).\n+\n+_Updated for snapshot v2._\n`;
+const lastLines = DOCUMENT_MD.trimEnd().split("\n");
+const start = lastLines.length - 2;
+const context = lastLines.slice(-3).map(line => " " + line).join("\n");
+const V2_PATCH = `--- v1.md\n+++ v2.md\n@@ -${start},3 +${start},5 @@\n${context}\n+\n+_Updated for snapshot v2._\n`;
 
 function build() {
   // Self-check: the inlined content_hash must match the actual PNG
@@ -168,6 +177,7 @@ function build() {
     // and STORED matches the EPUB OCF §4.3 mimetype-first rule used
     // elsewhere in the codebase, even though that rule doesn't apply
     // to MDZ specifically.
+    mtime: new Date(1980, 0, 1),
     level: 0,
   });
 

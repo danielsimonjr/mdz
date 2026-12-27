@@ -1,11 +1,10 @@
 {
   "name": "mdz-cli",
   "version": "1.0.0",
-  "description": "CLI tool for working with MDZ (Markdown Zipped Container) files; reads legacy .mdx archives too",
+  "description": "CLI tool for working with MDZ (Markdown Zipped Container) files",
   "main": "src/index.ts",
   "bin": {
-    "mdz": "./src/index.ts",
-    "mdx": "./src/index.ts"
+    "mdz": "./src/index.ts"
   },
   "scripts": {
     "start": "bun run src/index.ts",
@@ -16,7 +15,6 @@
   },
   "keywords": [
     "mdz",
-    "mdx",
     "markdown",
     "document",
     "cli"

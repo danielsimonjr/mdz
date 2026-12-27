@@ -100,7 +100,7 @@ object-src 'none';
 
 ## Trusted Types policy
 
-The viewer's sanitizer (`packages/mdz-viewer/src/render.ts`) is the only
+The viewer's sanitizer (`packages/mdz-viewer/src/render-core.ts`) is the only
 source of HTML that reaches `innerHTML`. When Trusted Types is active,
 the sanitizer registers a policy via `getTrustedHtmlPolicy()`:
 
@@ -111,7 +111,7 @@ trustedTypes.createPolicy("mdz-sanitizer", {
 ```
 
 The identity function is safe because this policy is only reachable via
-the `toSanitizedHtml()` helper in `render.ts`, which wraps strings that
+the `toSanitizedHtml()` helper in `render-core.ts`, which wraps strings that
 have already been walked by the allowlist + URL rewriter. Host pages
 that run the viewer under
 `Content-Security-Policy: require-trusted-types-for 'script'` MUST

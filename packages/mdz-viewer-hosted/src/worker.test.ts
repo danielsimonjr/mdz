@@ -302,3 +302,76 @@ describe("OG and Twitter meta tags", () => {
     expect(body).not.toMatch(/<script>alert\(1\)<\/script>/);
   });
 });
+
+describe("viewer bundles", () => {
+  it.each(["/", "/?url=https://papers.example/doc.mdz", "/embed.html?url=https://papers.example/doc.mdz"])(
+    "loads the local module on %s without a Worker-side archive request", async path => {
+      const response = await get("https://view.example" + path);
+      const nonce = /'nonce-([^']+)'/.exec(response.headers.get("Content-Security-Policy")!)![1];
+      const body = await response.text();
+      expect(body).toContain(`<script type="module" nonce="${nonce}" src="/web/viewer.js"></script>`);
+      expect(body).not.toContain("/index.js");
+      if (path === "/") {
+        expect(body).toContain('type="file"');
+        expect(body).toContain("viewer.setArchive(file)");
+      } else {
+        expect(body).toContain('<mdz-viewer src="https://papers.example/doc.mdz"');
+      }
+    },
+  );
+
+  it.each([
+    ["GET", "/viewer.js"], ["HEAD", "/viewer.js"], ["GET", "/web/viewer.js"], ["GET", "/web/math-A_b1.js"],
+  ])("serves %s %s from the exact local ASSETS path", async (method, path) => {
+    const env = {
+      ASSETS: {
+        async fetch(url: URL, init: RequestInit) {
+          expect(String(url)).toBe("https://view.example" + path);
+          expect(init).toEqual({method});
+          return new Response("export {}", { headers: { ETag: '"bundle"' } });
+        },
+      } as unknown as Fetcher,
+    };
+    const response = await worker.fetch(new Request("https://view.example" + path + "?url=https://example.com", {
+      method, headers: { Cookie: "private" },
+    }), env, CTX);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toContain("text/javascript");
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(response.headers.get("ETag")).toBe('"bundle"');
+    expect(await response.text()).toBe(method === "GET" ? "export {}" : "");
+  });
+
+  it("keeps other assets private and reports a missing bundle", async () => {
+    const env = { ASSETS: { fetch: async () => new Response("missing", {status: 404}) } as unknown as Fetcher };
+    const r = await worker.fetch(new Request("https://view.example/viewer.js"), env, CTX);
+    expect(r.status).toBe(503);
+    for (const path of ["/index.js", "/web/viewer.js.map", "/web/other/module.js", "/web/%2Fetc.js"]) {
+      expect((await get("https://view.example" + path)).status).toBe(404);
+    }
+  });
+});
+
+describe("trusted archive covers", () => {
+  const archive = "https://papers.example/article.mdz";
+  async function preview(image: string, source = archive) {
+    const url = new URL("https://view.example/");
+    url.searchParams.set("url", source);
+    url.searchParams.set("cover", "https://untrusted.example/image.jpg");
+    const env = { ASSETS: {} as Fetcher, COVER_IMAGES: { [archive]: image } };
+    return (await worker.fetch(new Request(url), env, CTX)).text();
+  }
+
+  it("uses only the configured HTTPS cover and escapes attributes", async () => {
+    const body = await preview("https://cdn.example/cover.png?w=640&h=320");
+    expect(body).toContain('property="og:image" content="https://cdn.example/cover.png?w=640&amp;h=320"');
+    expect(body).toContain('name="twitter:image" content="https://cdn.example/cover.png?w=640&amp;h=320"');
+    expect(body).not.toContain("untrusted.example");
+  });
+
+  it("requires an exact match and rejects non-HTTPS or credential-bearing covers", async () => {
+    expect(await preview("https://cdn.example/cover.png", archive + "?v=2")).not.toContain("og:image");
+    expect(await preview("data:image/png;base64,AA==")).not.toContain("og:image");
+    expect(await preview("https://user:pw@cdn.example/cover.png")).not.toContain("og:image");
+  });
+});

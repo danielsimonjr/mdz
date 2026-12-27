@@ -12,10 +12,7 @@ underlying ROADMAP entries honest.
 
 ## Project Overview
 
-**This project was renamed from MDX to MDZ on 2026-04-24.** See `ROADMAP.md`
-Phase 0 and `CHANGELOG.md` for rename details. Throughout this file, older
-references to "MDX" may remain in paths, class names, and spec filenames
-pending the Phase 0 code-rename sweep (task #46 in the TaskList).
+
 
 MDZ (**Markdown Zipped Container**) is a draft specification for an open file
 format for **executable scientific papers** — one signed ZIP archive carrying
@@ -24,25 +21,18 @@ cryptographic provenance chain. The narrowing to "executable scientific
 papers" happened 2026-04-24 per `docs/POSITIONING.md`; previously the format
 was pitched as general-purpose. Current spec version is v2.0.0 (draft).
 
-Backward-compat policy: readers MUST accept both `.mdx` and `.mdz`
-extensions and both MIME types (`application/vnd.mdx-container+zip` and
-`application/vnd.mdz-container+zip`) through 2027-01-01. Writers should emit
-`.mdz` for new archives.
+Writers use `.mdz` and `mdz_version`. Readers follow `spec/compatibility.md`.
 
 ## Repository Structure
 
-Note on paths: the repository is now `mdz/`. The TypeScript /
-Python implementation files are still `mdx_format.ts` / `mdx_format.py`.
-Renaming the files would churn every import statement in one PR; deferred
-to the Phase 1 parser-rebuild landing. Class/type names inside those files
-are now `MDZ*` with `MDX*` deprecated aliases.
+
 
 ```
 mdz/
 ├── spec/
-│   ├── MDX_FORMAT_SPECIFICATION.md                 # v1.0 formal spec
-│   ├── MDX_FORMAT_SPECIFICATION_v1.1.md            # v1.1 alignment
-│   ├── MDX_FORMAT_SPECIFICATION_v2.0.md            # v2.0 draft (current)
+│   ├── MDZ_FORMAT_SPECIFICATION.md                 # v1.0 formal spec
+│   ├── MDZ_FORMAT_SPECIFICATION_v1.1.md            # v1.1 alignment
+│   ├── MDZ_FORMAT_SPECIFICATION_v2.0.md            # v2.0 draft (current)
 │   ├── manifest.schema.json                        # v1.1 JSON Schema
 │   ├── manifest-v2.schema.json                     # v2.0 JSON Schema
 │   ├── grammar/                                    # Phase 1 formal grammar
@@ -55,13 +45,13 @@ mdz/
 │       └── mdz-advanced-v1.json                    # opt-in enterprise
 ├── implementations/
 │   ├── typescript/
-│   │   ├── mdx_format.ts                           # MDZDocument / MDZManifest
-│   │   ├── mdx_format.test.ts                      # vitest units
-│   │   ├── mdx_format.integration.test.ts          # v1.1 roundtrip
-│   │   ├── mdx_format.v20.integration.test.ts      # v2.0 roundtrip
-│   │   └── mdx_format.property.test.ts             # fast-check
+│   │   ├── mdz_format.ts                           # MDZDocument / MDZManifest
+│   │   ├── mdz_format.test.ts                      # vitest units
+│   │   ├── mdz_format.integration.test.ts          # v1.1 roundtrip
+│   │   ├── mdz_format.v20.integration.test.ts      # v2.0 roundtrip
+│   │   └── mdz_format.property.test.ts             # fast-check
 │   └── python/
-│       ├── mdx_format.py                           # generator example
+│       ├── mdz_format.py                           # generator example
 │       ├── alignment_parser.py                     # legacy regex parser
 │       ├── create_v20_example.py
 │       └── mdz_parser/                             # Phase 1 Lark parser
@@ -93,7 +83,7 @@ mdz/
 │   │   ├── ipynb-import.ts                        # .ipynb → .mdz bridge
 │   │   ├── main.ts                                # Electron glue + IPC handlers
 │   │   └── variant-encoder.ts                     # main-process sharp encoder (2.3b.6.2)
-│   ├── src/preload/{preload,types}.ts              # contextBridge surface + EditorApi types
+│   ├── src/preload/{preload.cts,types.ts}              # contextBridge surface + EditorApi types
 │   ├── src/renderer/                               # 22 modules; see source directory for full list
 │   │   ├── index.{html,ts}                        # main entry, sets body[data-mdz-ready=1] on bootstrap
 │   │   ├── editor-pane.ts                         # CodeMirror 6 + onPreviewRendered hook
@@ -114,11 +104,11 @@ mdz/
 │   │   ├── fixtures/{electron-app.ts,build-fixtures.mjs,sample.mdz}
 │   │   ├── smoke.spec.ts                          # always-on baseline (passing)
 │   │   ├── open-save-roundtrip.spec.ts            # Phase 2.3a.7.1 (passing against sample.mdz)
-│   │   └── {picker-modals,compare-modals,cell-runner}.spec.ts  # .skip stubs
+│   │   └── {picker-modals,compare-modals,cell-runner}.spec.ts  # Electron integration tests
 │   ├── playwright.config.ts                        # Phase 2.3a.7 e2e config
 │   ├── electron-builder.yml                        # 2.3a.6 release pipeline (env-var cert placeholders)
-│   ├── build-resources/                            # entitlements + placeholder icons
-│   ├── test/                                       # 21 test files, 394 cases
+│   ├── build-resources/                            # entitlements + application icons
+│   ├── test/                                       # unit tests
 │   └── README.md
 ├── browser-extension/                              # Phase 2.5 WebExtensions
 │   ├── manifest.json
@@ -129,11 +119,11 @@ mdz/
 │   └── chrome-extension/                          # legacy Chrome-only ext — replaced by browser-extension/
 ├── tree-sitter-mdz/                                # alpha grammar
 ├── examples/
-│   ├── example-document.mdx                        # v1.x basic
-│   ├── alignment-*.mdx                             # v1.1 fixtures
-│   ├── technical-doc.mdx
+│   ├── example-document.mdz                        # v1.x basic
+│   ├── alignment-*.mdz                             # v1.1 fixtures
+│   ├── technical-doc.mdz
 │   └── v2/
-│       ├── comprehensive.mdx                       # v2.0 full feature demo
+│       ├── comprehensive.mdz                       # v2.0 full feature demo
 │       └── parser-fixtures/                        # directive fixtures
 ├── tests/
 │   ├── alignment/                                  # v1.1 conformance
@@ -142,10 +132,10 @@ mdz/
 │   │   └── run_conformance.py
 │   ├── property/test_parser_properties.py          # hypothesis
 │   ├── v2.0/                                       # parser + schema + Lark
-│   ├── cli/test_cli_dual_extension.py              # Phase 0: .mdz/.mdx parity
+│   ├── cli/test_cli_dual_extension.py              # Phase 0: archive compatibility
 │   ├── parity/rust_ts_manifest_parity.py           # Phase 4.1 Rust↔TS harness
 │   ├── python/test_deprecation.py                  # checksum → content_hash
-│   └── accessibility/                              # Phase 3.3 scaffold
+│   └── accessibility/                              # axe-core and Pa11y fixtures
 │       ├── fixtures/ (23 categories across 4 WCAG rule families)
 │       └── run_accessibility.py
 ├── docs/                                           # strategic documents
@@ -198,12 +188,12 @@ cd cli
 bun install
 
 # Run commands directly (the entry point is TypeScript; Bun runs it natively)
-bun run src/index.ts view document.mdx       # Open in browser
-bun run src/index.ts extract document.mdx    # Extract contents
-bun run src/index.ts info document.mdx       # Show metadata
-bun run src/index.ts edit document.mdx       # Interactive editor
+bun run src/index.ts view document.mdz       # Open in browser
+bun run src/index.ts extract document.mdz    # Extract contents
+bun run src/index.ts info document.mdz       # Show metadata
+bun run src/index.ts edit document.mdz       # Interactive editor
 bun run src/index.ts create                  # Create new document
-bun run src/index.ts validate document.mdx   # Validate structure
+bun run src/index.ts validate document.mdz   # Validate structure
 
 # Type-check and test
 bun run typecheck
@@ -223,18 +213,18 @@ python -m http.server 8080
 
 ### Python
 ```bash
-# Generate example MDX document
+# Generate example MDZ document
 cd implementations/python
-python mdx_format.py
+python mdz_format.py
 ```
 
 ### TypeScript
 ```bash
 # Type check
-tsc implementations/typescript/mdx_format.ts --noEmit --target es2020 --moduleResolution node --skipLibCheck
+tsc implementations/typescript/mdz_format.ts --noEmit --target es2020 --moduleResolution node --skipLibCheck
 
 # Compile
-tsc implementations/typescript/mdx_format.ts --target es2020 --module esnext
+tsc implementations/typescript/mdz_format.ts --target es2020 --module esnext
 ```
 
 ### Editor desktop runtime flags
@@ -248,7 +238,7 @@ usability gate, not a security boundary — public archives must
 not carry confidential annotations regardless.
 
 ### Testing
-- Use CLI: `node cli/src/index.js view examples/example-document.mdx`
+- Use CLI: `bun cli/src/index.ts view examples/example-document.mdz`
 - Run the production editor: `npm run dev -w @mdz-format/editor-desktop`
 - Run the editor's e2e suite (Phase 2.3a.7 — opt-in, requires
   Electron + `@playwright/test` from optionalDependencies):
@@ -275,7 +265,7 @@ The GitHub Actions workflow (`.github/workflows/ci.yml`) runs 18 jobs:
 - Validate v2.0 Examples and Parser (includes Lark parity, 52-fixture
   conformance suite, hypothesis property tests)
 - Validate JSON Schema (ajv-cli + schema negative-rejection tests)
-- Validate CLI Tool (info/validate/extract against example-document.mdx,
+- Validate CLI Tool (info/validate/extract against example-document.mdz,
   plus dedicated steps for `verify`, `import-epub`, `snapshot`, and
   `--a11y-report` test suites + the integrity conformance runner)
 - Phase 2/3 Tests (viewer sanitizer XSS + accessibility)
@@ -296,9 +286,9 @@ The GitHub Actions workflow (`.github/workflows/ci.yml`) runs 18 jobs:
 
 ## Architecture
 
-### MDX File Structure
+### MDZ File Structure
 ```
-document.mdx (ZIP container)
+document.mdz (ZIP container)
 ├── manifest.json           # REQUIRED: Document metadata & asset inventory
 ├── document.md             # REQUIRED: Primary Markdown content
 ├── assets/                 # OPTIONAL: Organized by type
@@ -317,16 +307,15 @@ document.mdx (ZIP container)
 
 ### TypeScript Implementation
 
-**Key Classes** (renamed 2026-04-24; `MDX*` names retained as deprecated
-aliases through 2027-01-01):
+**Key Classes**
 
-- `MDZDocument` (alias `MDXDocument`) — main class for creating/reading MDZ files
+- `MDZDocument` — main class for creating/reading MDZ files
   - Factory methods: `create()`, `open()`, `openFile()`
   - Content: `setContent()`, `appendContent()`, `getContent()`
   - Assets: `addImage()`, `addVideo()`, `add3DModel()`, `addData()`, `getAsset()`
   - Export: `save()`, `saveAsArrayBuffer()`, `toHTML()` (deprecated — toy renderer)
 
-- `MDZManifest` (alias `MDXManifest`) — document metadata and configuration
+- `MDZManifest` — document metadata and configuration
   - Properties: `title`, `subtitle`, `version`, `language`, `created`, `modified`
   - Methods: `addAuthor()`, `addAsset()`, `addLocale()`, `addInclude()`,
     `addVariant()`, `setProfile()`, `setAccessibility()`, `addDerivedFrom()`,
@@ -334,12 +323,7 @@ aliases through 2027-01-01):
 
 **Constants:**
 - Current: `MDZ_VERSION`, `MDZ_MIME_TYPE`, `MDZ_EXTENSION`
-- Legacy preserved: `MDX_MIME_TYPE_LEGACY` (`application/vnd.mdx-container+zip`),
-  `MDX_EXTENSION_LEGACY` (`.mdx`)
-- Deprecated aliases: `MDX_VERSION` → `MDZ_VERSION`; `MDX_MIME_TYPE` →
-  `MDX_MIME_TYPE_LEGACY` (NOT the new MIME); `MDX_EXTENSION` →
-  `MDX_EXTENSION_LEGACY`. Pre-rename callers that compare MIME strings
-  continue to match legacy archives.
+- See `spec/compatibility.md` for the legacy reader contract.
 
 **Enumerations:**
 - `AssetCategory`: IMAGES, VIDEO, AUDIO, MODELS, DOCUMENTS, DATA, STYLES, SCRIPTS, FONTS, OTHER
@@ -350,7 +334,7 @@ aliases through 2027-01-01):
 
 ### Python Implementation
 
-`create_example_mdx()` demonstrates the complete workflow:
+`create_example_mdz()` demonstrates the complete workflow:
 1. Create Markdown content with extended directives
 2. Generate assets (SVG, CSV, glTF)
 3. Build manifest with comprehensive metadata
@@ -364,11 +348,11 @@ Uses only standard library: `json`, `zipfile`, `hashlib`, `uuid`, `pathlib`
 Node.js command-line tool using Commander.js and Inquirer.js.
 
 **Commands:**
-- `view <file>` - Opens MDX in browser with embedded viewer, starts local server
+- `view <file>` - Opens MDZ in browser with embedded viewer, starts local server
 - `extract <file> [output]` - Extracts ZIP contents to folder
 - `info <file>` - Displays metadata, assets, content in terminal
 - `edit <file>` - Interactive terminal editor (inquirer-based)
-- `create [title]` - Creates new MDX from templates (blank, article, report, presentation)
+- `create [title]` - Creates new MDZ from templates (blank, article, report, presentation)
 - `validate <file>` - Validates MDZ structure and manifest against JSON Schema
   - `--profile <id-or-path>` - Enforce conformance against a profile
     (`mdz-core`, `mdz-advanced`, `scientific-paper-v1`, or a path to
@@ -425,7 +409,7 @@ See `legacy/README.md`.
 
 ## Extended Markdown Directives
 
-Beyond standard Markdown, MDX supports directives for:
+Beyond standard Markdown, MDZ supports directives for:
 - `::video[src]` - Embedded video
 - `::audio[src]` - Embedded audio
 - `::model[src]` - 3D models (glTF)
@@ -435,7 +419,7 @@ Beyond standard Markdown, MDX supports directives for:
 
 ## v1.1 Alignment Features
 
-MDX v1.1 adds text alignment and block attributes:
+MDZ v1.1 adds text alignment and block attributes:
 
 **Shorthand alignment:**
 ```markdown

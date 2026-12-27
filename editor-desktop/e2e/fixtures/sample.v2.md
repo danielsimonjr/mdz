@@ -9,8 +9,9 @@ chain.
 pixel — placeholder for fixture stability"}
 
 ::cell{language=python id=hello}
+```python
 print("hello from the fixture")
-::end
+```
 
 The fixture is built deterministically by
 `editor-desktop/e2e/fixtures/build-fixtures.mjs`; rerunning the

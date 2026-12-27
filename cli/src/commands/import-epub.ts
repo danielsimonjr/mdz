@@ -15,7 +15,7 @@
  *                                     → manifest.document.{title,authors,language,id,modified}
  *   <dc:rights> / <dc:license>        → manifest.document.license
  *   <dc:subject>                      → manifest.document.keywords
- *   Spine in reading order            → concatenated into document.md (split by --- separators)
+ *   Spine in reading order            → concatenated into document.md (chapter-break comments)
  *   XHTML body                        → Markdown via turndown (CommonMark + tables/strikethrough)
  *   Images in manifest                → copied to assets/images/, paths rewritten in markdown
  *   EPUB Accessibility metadata       → manifest.document.accessibility (best effort)
@@ -34,6 +34,7 @@
 
 'use strict';
 
+import { requireMdzOutput, writeNewArchive } from '../lib/archive-output.js';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -52,6 +53,7 @@ const EPUB_NS = {
 async function importEpub(inputPath, options) {
     const spinner = ora('Reading EPUB...').start();
     try {
+        if (options.output) requireMdzOutput(options.output);
         const absIn = path.resolve(inputPath);
         if (!fs.existsSync(absIn)) {
             spinner.fail(chalk.red(`File not found: ${absIn}`));
@@ -157,13 +159,8 @@ async function importEpub(inputPath, options) {
             });
         }
 
-        // Spine separator: HTML comment rather than `---` HR. The HR
-        // round-trips back through `mdz export-epub` as a literal
-        // `<hr/>` in every chapter, which accumulates on each cycle;
-        // an HTML comment is silently dropped by `marked` on re-export
-        // so the cycle is stable. A future `mdz export-epub` may honor
-        // the comment as a real spine boundary to preserve per-chapter
-        // file structure.
+        // The exporter restores these comments as spine boundaries.
+        // A horizontal rule would be indistinguishable from author content.
         let combinedMarkdown = markdownParts.join('\n\n<!-- mdz:chapter-break -->\n\n');
         for (const img of imageManifest) {
             const baseName = path.posix.basename(img.path);
@@ -188,7 +185,7 @@ async function importEpub(inputPath, options) {
             manifest.assets = { images: imageManifest };
         }
 
-        const out = new AdmZip();
+        const out = new AdmZip({ noSort: true });
         // Spec §10.2: manifest.json MUST be the first entry for streaming
         // viewers' EOCD prefetch. AdmZip orders entries by add order.
         out.addFile(
@@ -199,13 +196,13 @@ async function importEpub(inputPath, options) {
         for (const [mdzPath, { bytes }] of copiedAssets) {
             out.addFile(mdzPath, bytes);
         }
-        out.writeZip(outPath);
+        writeNewArchive(out, outPath);
 
         spinner.succeed(chalk.green(`Wrote ${path.basename(outPath)}`));
 
         console.log();
         console.log(chalk.bold('Fidelity notes:'));
-        console.log(`  - Spine: ${parsed.spine.length} chapter(s) joined with --- separators`);
+        console.log(`  - Spine: ${markdownParts.length} chapter(s) joined with chapter-break comments`);
         console.log(`  - Images copied: ${imageManifest.length}`);
         if (parsed.metadata.epubVersion && parsed.metadata.epubVersion.startsWith('2.')) {
             console.log(
@@ -359,7 +356,7 @@ function buildMdzManifest(meta): Record<string, any> {
     // Open record: the optional blocks below (keywords, license, accessibility)
     // are attached conditionally, which the inferred literal type rejects.
     const m: Record<string, any> = {
-        mdx_version: '2.0.0',
+        mdz_version: '2.0.0',
         document: {
             id: normalizeUuid(meta.identifier),
             title: meta.title,

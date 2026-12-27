@@ -24,8 +24,9 @@ export interface LocaleEntry {
 interface ContentManifestSlice {
   entry_point?: string;
   locales?: {
+    default?: string;
     primary?: string;
-    available?: ReadonlyArray<{ language: string; path?: string } | string>;
+    available?: ReadonlyArray<{ language: string; path?: string } | { tag: string; entry_point: string } | string>;
   };
 }
 
@@ -51,7 +52,7 @@ export function enumerateLocales(manifest: Record<string, unknown> | null | unde
       : "und";
     return [{ language: lang, path: entryPoint, primary: true }];
   }
-  const primaryLang = typeof localesBlock.primary === "string" ? localesBlock.primary : null;
+  const primaryLang = localesBlock.default ?? localesBlock.primary ?? null;
   const out: LocaleEntry[] = [];
   for (const item of localesBlock.available) {
     if (typeof item === "string") {
@@ -61,6 +62,8 @@ export function enumerateLocales(manifest: Record<string, unknown> | null | unde
         path: isPrimary ? entryPoint : `document.${item}.md`,
         primary: isPrimary,
       });
+    } else if (item && typeof item === "object" && "tag" in item) {
+      out.push({ language: item.tag, path: item.entry_point, primary: primaryLang === item.tag });
     } else if (item && typeof item === "object" && typeof item.language === "string") {
       const isPrimary = primaryLang === item.language;
       out.push({

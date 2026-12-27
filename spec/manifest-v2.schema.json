@@ -1,16 +1,16 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://mdx-format.org/schemas/manifest-v2.schema.json",
-  "title": "MDX Manifest Schema (v2.0)",
-  "description": "JSON Schema for MDX v2.0 manifest.json files. Backward-compatible with v1.1 — v1.1 manifests with mdx_version bumped to 2.0.x validate as minimal v2.0.",
+  "$id": "https://mdz-format.org/schemas/manifest-v2.schema.json",
+  "title": "MDZ Manifest Schema (v2.0)",
+  "description": "JSON Schema for MDZ v2.0 manifest.json files. Backward-compatible with v1.1 — v1.1 manifests with mdz_version bumped to 2.0.x validate as minimal v2.0.",
   "type": "object",
-  "required": ["mdx_version", "document", "content"],
+  "required": ["mdz_version", "document", "content"],
   "properties": {
     "$schema": { "type": "string", "format": "uri" },
-    "mdx_version": {
+    "mdz_version": {
       "type": "string",
       "pattern": "^\\d+\\.\\d+\\.\\d+(-[a-zA-Z0-9.]+)?$",
-      "description": "MDX specification version (SemVer)"
+      "description": "MDZ specification version (SemVer)"
     },
     "document": { "$ref": "#/$defs/documentInfo" },
     "content": { "$ref": "#/$defs/contentConfig" },
@@ -239,7 +239,7 @@
         "profile": {
           "type": "string",
           "format": "uri",
-          "description": "Profile URI (v2.0 §13) — e.g., https://mdx-format.org/profiles/scientific-paper/v1"
+          "description": "Profile URI (v2.0 §13) — e.g., https://mdz-format.org/profiles/scientific-paper/v1"
         },
         "derived_from": {
           "type": "array",
@@ -303,7 +303,7 @@
         "id": { "type": "string" },
         "target": {
           "type": "string",
-          "description": "Archive-relative path or mdx://<doc-id>[/path][#fragment] or https://... URL"
+          "description": "Archive-relative path or mdz://<doc-id>[/path][#fragment] or https://... URL"
         },
         "content_hash": { "$ref": "#/$defs/contentHash" },
         "trusted": { "type": "boolean", "default": false }

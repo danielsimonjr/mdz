@@ -1,31 +1,30 @@
-# MDX Format Internals
+# MDZ Format Internals
 
-Deep technical reference for the MDX format structure. This document covers implementation details, edge cases, and advanced topics.
+Deep technical reference for the MDZ format structure. This document covers implementation details, edge cases, and advanced topics.
 
 ## Archive Format
 
 ### ZIP Structure
 
-MDX uses standard ZIP (PKZIP) format with these requirements:
+MDZ uses standard ZIP (PKZIP) format with these requirements:
 
 | Property | Requirement |
 |----------|-------------|
-| Compression | DEFLATE (method 8) |
+| Compression | STORE (method 0) or DEFLATE (method 8) |
 | Magic bytes | `PK\x03\x04` (0x504B0304) |
 | Encryption | Not supported |
 | ZIP64 | Supported for files >4GB |
 | Comments | Ignored by readers |
 
-**Detecting MDX vs MDX/JSX:**
+**Detecting an archive**
 
-The `.mdx` extension is shared with MDX/JSX (Markdown + JSX). Distinguish by checking magic bytes:
+Check the ZIP signature first, then validate the root manifest.
 
 ```python
-def is_mdx_container(file_path):
+def has_zip_header(file_path):
     with open(file_path, 'rb') as f:
         magic = f.read(4)
-        return magic == b'PK\x03\x04'  # ZIP magic = MDX container
-        # Text starting with import/export = MDX/JSX
+        return magic == b'PK\x03\x04'
 ```
 
 ### Path Encoding
@@ -57,7 +56,7 @@ All paths inside the archive:
 
 ```json
 {
-  "mdx_version": "1.0.0",
+  "mdz_version": "1.0.0",
 
   "document": {
     "id": "550e8400-e29b-41d4-a716-446655440000",
@@ -140,12 +139,12 @@ All paths inside the archive:
 
 ### Field Semantics
 
-#### mdx_version
+#### mdz_version
 
-Semantic version of the MDX specification this document conforms to.
+Semantic version of the MDZ specification this document conforms to.
 
 ```
-mdx_version: "1.0.0"
+mdz_version: "1.0.0"
            │  │  │
            │  │  └─ Patch: backward-compatible bug fixes
            │  └─ Minor: backward-compatible additions
@@ -204,7 +203,7 @@ pt-BR       # Brazilian Portuguese
 
 #### document.version
 
-Semantic version for document content (distinct from `mdx_version`):
+Semantic version for document content (distinct from `mdz_version`):
 
 ```
 1.2.3
@@ -289,7 +288,7 @@ sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 
 ### Directive Format
 
-MDX extends CommonMark with generic directives (proposed CommonMark extension):
+MDZ extends CommonMark with generic directives (proposed CommonMark extension):
 
 ```
 ::directive[inline content]{key="value" key2="value2"}
@@ -528,7 +527,7 @@ extensions/
   "author": "Extension Author",
   "homepage": "https://example.com/extension",
   "requires": {
-    "mdx_version": ">=1.0.0"
+    "mdz_version": ">=1.0.0"
   },
   "provides": {
     "directives": ["custom-directive"],
@@ -565,9 +564,9 @@ Extensions:
 ### Validation Checklist
 
 ```python
-def security_check(mdx_path):
-    with zipfile.ZipFile(mdx_path, 'r') as mdx:
-        for info in mdx.infolist():
+def security_check(mdz_path):
+    with zipfile.ZipFile(mdz_path, 'r') as mdz:
+        for info in mdz.infolist():
             # Path traversal
             if '..' in info.filename or info.filename.startswith('/'):
                 raise SecurityError(f"Invalid path: {info.filename}")
@@ -611,7 +610,7 @@ If executing `scripts/` content:
 
 Readers encountering unknown content should:
 
-1. **Unknown `mdx_version`**: Warn and attempt to read
+1. **Unknown `mdz_version`**: Warn and attempt to read
 2. **Unknown directives**: Display inline content as text
 3. **Missing assets**: Show placeholder, continue rendering
 4. **Unknown metadata fields**: Ignore and preserve
@@ -621,7 +620,7 @@ Readers encountering unknown content should:
 
 ## Reference
 
-- [MDX Format Specification](../spec/MDX_FORMAT_SPECIFICATION.md) - Authoritative reference
+- [MDZ Format Specification](../spec/MDZ_FORMAT_SPECIFICATION.md) - Authoritative reference
 - [Implementation Guide](implementation-guide.md) - Building readers/writers
 - [W3C Web Annotation](https://www.w3.org/TR/annotation-model/) - Annotation format
 - [CommonMark](https://commonmark.org/) - Markdown specification

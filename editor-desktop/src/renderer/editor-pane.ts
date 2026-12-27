@@ -17,7 +17,7 @@
  * class to the pane's parent element.
  */
 
-import { renderMarkdown } from "@mdz-format/viewer";
+import { renderMarkdown, observeMedia } from "@mdz-format/viewer";
 
 import {
   applyModeClass,
@@ -32,6 +32,7 @@ export { applyModeClass, makeDebouncer, modeClassName } from "./editor-pane-help
 export interface EditorPaneOptions {
   /** Initial markdown source. */
   initialContent?: string;
+  resolveMedia?: (path: string) => Promise<string | null>;
   /** Initial view mode. */
   mode?: ViewMode;
   /** Debounce window for the source → preview render. */
@@ -47,6 +48,8 @@ export interface EditorPaneOptions {
    * bar; preview rendering uses its own debounced path).
    */
   onChange?: (source: string) => void;
+  /** Whether the primary source selection can be annotated. */
+  onSelectionChange?: (selected: boolean) => void;
   /**
    * Optional hook that fires AFTER each preview-pane render.
    * Phase 2.3b.1.3 uses this to inject per-cell Run buttons into
@@ -54,12 +57,13 @@ export interface EditorPaneOptions {
    * caller can run `querySelectorAll` etc. without the editor
    * pane needing to know what the hook does.
    */
-  onPreviewRendered?: (previewHost: HTMLElement) => void;
+  onPreviewRendered?: (previewHost: HTMLElement, source: string) => void;
 }
 
 export interface EditorPane {
   /** Read the current source. */
   getContent(): string;
+  getSelection(): { from: number; to: number };
   /** Replace the source (e.g. when opening a new archive). */
   setContent(source: string): void;
   /** Get the current view mode. */
@@ -110,12 +114,16 @@ export async function createEditorPane(
   let mode: ViewMode = opts.mode ?? "split";
   applyModeClass(hosts.modeHost, mode);
 
+  let releaseMedia: (() => void) | undefined;
   const renderPreview = (source: string): void => {
     try {
+      releaseMedia?.();
       hosts.previewHost.innerHTML = renderMarkdown(source, {
         resolveAsset: () => null,
+        deferMedia: Boolean(opts.resolveMedia),
       });
-      opts.onPreviewRendered?.(hosts.previewHost);
+      if (opts.resolveMedia) releaseMedia = observeMedia(hosts.previewHost, opts.resolveMedia);
+      opts.onPreviewRendered?.(hosts.previewHost, source);
     } catch (e) {
       hosts.previewHost.textContent = `Preview error: ${(e as Error).message}`;
     }
@@ -143,6 +151,10 @@ export async function createEditorPane(
       ]),
       markdown(),
       EditorView.updateListener.of((u) => {
+        if (u.selectionSet || u.docChanged) {
+          const { from, to } = u.state.selection.main;
+          opts.onSelectionChange?.(from < to && /\S/.test(u.state.sliceDoc(from, to)));
+        }
         if (!u.docChanged) return;
         const source = u.state.doc.toString();
         opts.onChange?.(source);
@@ -158,6 +170,7 @@ export async function createEditorPane(
 
   return {
     getContent: () => view.state.doc.toString(),
+    getSelection: () => view.state.selection.main,
     setContent: (source) => {
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: source } });
       // dispatch fires updateListener which schedules the debounce —
@@ -183,6 +196,7 @@ export async function createEditorPane(
     },
     destroy: () => {
       debouncer.cancel();
+      releaseMedia?.();
       view.destroy();
     },
   };

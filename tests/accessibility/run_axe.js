@@ -28,11 +28,7 @@
  *
  * Exit 0 if every fixture matches; 1 on any drift.
  *
- * Why this is opt-in (not in the default `npm run test:a11y`):
- * Playwright + chromium-headless-shell is a ~110 MB install. The
- * Python runner stays the always-on baseline; this runner is opted
- * in via `npm run test:a11y-real` once Playwright + axe-core are
- * installed.
+ * See README.md for the isolated browser dependencies and CHROME_PATH.
  */
 
 'use strict';
@@ -114,7 +110,7 @@ async function main() {
     return;
   }
 
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({executablePath: process.env.CHROME_PATH});
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
 

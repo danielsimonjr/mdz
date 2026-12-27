@@ -1,10 +1,7 @@
 /**
  * Tests for the per-cell Run wiring (Phase 2.3b.1.3).
  *
- * Tests the pure splice helper. The DOM `attachCellRunButtons`
- * surface is exercised by Phase 2.3a.7 Playwright when those
- * land — happy-dom would suffice but adding it just for these
- * tests is heavier than we want.
+ * Electron tests exercise the button on the sanitized preview.
  */
 import { describe, it, expect } from "vitest";
 import { spliceSingleCellOutput } from "../src/renderer/cell-run-buttons.js";
@@ -41,6 +38,14 @@ describe("spliceSingleCellOutput", () => {
     expect(fenceClose).toBeGreaterThan(0);
     expect(outputIdx).toBeGreaterThan(fenceClose);
     expect(proseIdx).toBeGreaterThan(outputIdx);
+  });
+
+  it("targets the selected occurrence when two cells have identical source", () => {
+    const out = spliceSingleCellOutput(md + md, "x = 1\nprint(x)", {
+      status: "ok", stdout: "1\n", stderr: "", displayData: [], durationMs: 0,
+    }, 1);
+    expect(out.startsWith(md)).toBe(true);
+    expect(out.indexOf("::output")).toBeGreaterThan(out.lastIndexOf("print(x)"));
   });
 
   it("returns the source unchanged when the cell body isn't found", () => {

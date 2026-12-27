@@ -72,6 +72,17 @@ export interface AnnotationTarget {
   selector?: TextQuoteSelector;
 }
 
+/** CodeMirror offsets are UTF-16. Keep up to 32 Unicode code points of
+ * context on each side so repeated passages can be distinguished. */
+export function selectionTarget(source: string, text: string, from: number, to: number): AnnotationTarget | null {
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from >= to || to > text.length) return null;
+  const exact = text.slice(from, to);
+  if (!exact.trim()) return null;
+  const prefix = Array.from(text.slice(Math.max(0, from - 64), from)).slice(-32).join("");
+  const suffix = Array.from(text.slice(to, to + 64)).slice(0, 32).join("");
+  return { source, selector: { type: "TextQuoteSelector", exact, prefix, suffix } };
+}
+
 export interface Annotation {
   "@context"?: string;
   /** Stable archive-relative `annotations/<uuid>.json` path. */
@@ -302,9 +313,7 @@ function defaultUuid(): string {
  *     manifest timestamps).
  *   - `@context` defaults to the W3C URL unless overridden via body.
  *
- * Signing is NOT performed here. Phase 2.3b.4.3 keeps the persistence
- * unsigned; cryptographic signing lands in a follow-up PR with the
- * key-management UX needed to make it usable.
+ * The main process handles optional detached signing on save.
  */
 export function createAnnotation(opts: CreateAnnotationOptions): {
   annotation: Annotation;
@@ -376,19 +385,19 @@ export function findTrustWarnings(
       out.push({
         annotationId: a.id,
         severity: "error",
-        reason: "editor decision is unsigned — possible forgery",
+        reason: "editor identity and authority have not been independently verified",
       });
     } else if (a.role === "author" && !signed) {
       out.push({
         annotationId: a.id,
         severity: "warning",
-        reason: "author annotation is unsigned",
+        reason: "author identity has not been independently verified",
       });
     } else if (a.role === "reviewer" && !signed) {
       out.push({
         annotationId: a.id,
         severity: "warning",
-        reason: "reviewer annotation is unsigned (low trust)",
+        reason: "reviewer identity has not been independently verified",
       });
     }
   }

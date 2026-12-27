@@ -42,6 +42,7 @@ export interface EncodeVariantsResultSerialized {
 }
 
 export interface EditorApi {
+  readVideo(id: number, path: string): Promise<Uint8Array>;
   openFromPath(
     path: string,
   ): Promise<
@@ -51,6 +52,8 @@ export interface EditorApi {
           path: string;
           manifest: Record<string, unknown>;
           entries: Map<string, Uint8Array>;
+          videoId: number;
+          videos: Map<string, number>;
           content: string;
         };
       }
@@ -99,12 +102,12 @@ export interface EditorApi {
    * Phase 2.3b.4.3: annotation creation flow. The renderer builds the
    * Annotation via `createAnnotation()` and hands the JSON +
    * destination path here. Main writes it as a fresh entry alongside
-   * the archive's other annotation files. Cryptographic signing is a
-   * Phase 2.3b.4.4 follow-up — this surface stays signature-naive.
+   * the archive's other annotation files. Signing prompts for a key in main.
    */
   saveAnnotation(
     archivePath: string,
     annotationPath: string,
     annotationJson: string,
-  ): Promise<{ ok: true } | { ok: false; error: string }>;
+    signReply?: boolean,
+  ): Promise<{ ok: true; annotationJson: string } | { ok: false; error: string }>;
 }

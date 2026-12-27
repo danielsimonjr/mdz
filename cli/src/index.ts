@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * MDZ CLI - Command-line tool for MDZ (Markdown Zipped Container) files.
@@ -12,6 +12,7 @@ import chalk from 'chalk';
 import path from 'path';
 
 // Import commands
+import convertCommand from './commands/convert.js';
 import viewCommand from './commands/view.js';
 import extractCommand from './commands/extract.js';
 import infoCommand from './commands/info.js';
@@ -37,7 +38,7 @@ ${chalk.cyan('╚═════════════════════
 
 program
   .name('mdz')
-  .description('CLI tool for working with MDZ (Markdown Zipped Container) files; reads legacy .mdx too')
+  .description('CLI tool for working with MDZ (Markdown Zipped Container) files')
   .version('2.0.0')
   .addHelpText('before', banner);
 
@@ -66,6 +67,12 @@ program
   .option('-m, --manifest', 'Show full manifest JSON')
   .option('-a, --assets', 'List all assets with details')
   .action(infoCommand);
+
+program
+  .command('convert <file>')
+  .description('Save a legacy archive as a new MDZ copy')
+  .requiredOption('-o, --output <path>', 'New .mdz filename')
+  .action(convertCommand);
 
 // Edit command - interactive editor
 program
@@ -170,7 +177,7 @@ snapshot
 
 // Default action when file is passed directly
 program
-  .argument('[file]', 'MDZ (or legacy MDX) file to open')
+  .argument('[file]', 'MDZ file to open')
   .action((file) => {
     // Accept both .mdz (current) and .mdx (legacy through 2027-01-01).
     if (file && (file.endsWith('.mdz') || file.endsWith('.mdx'))) {

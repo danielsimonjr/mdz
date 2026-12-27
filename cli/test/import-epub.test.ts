@@ -7,7 +7,7 @@
  *      `unescapeXml`. Fast; no I/O.
  *   2. Integration test that exercises the round-trip
  *      `mdz export-epub` → `mdz import-epub` against the shipped
- *      `examples/example-document.mdx`. Run as a child-process pair
+ *      `examples/example-document.mdz`. Run as a child-process pair
  *      so the CLI surface is what's actually tested.
  */
 
@@ -162,7 +162,7 @@ test('buildMdzManifest: shapes a v2.0 manifest from OPF metadata', () => {
         epubVersion: '3.0',
         accessibilityFeatures: ['alternativeText'],
     });
-    assert.strictEqual(m.mdx_version, '2.0.0');
+    assert.strictEqual(m.mdz_version, '2.0.0');
     assert.strictEqual(m.document.title, 'X');
     assert.strictEqual(m.document.language, 'en');
     assert.strictEqual(m.document.id, '12345678-1234-1234-1234-123456789abc');
@@ -228,7 +228,7 @@ test('unescapeXml: order is amp-last so &amp;lt; stays as &lt;', () => {
 test('round-trip: synthesized mdz → epub → mdz preserves declared values', { timeout: 120000 }, () => {
     // Build a known-shape MDZ in-process so the assertions below pin
     // exact values rather than tracking whatever shape
-    // examples/example-document.mdx happens to have.
+    // examples/example-document.mdz happens to have.
     // The CLI entry is TypeScript now, so the subprocess is spawned with
     // process.execPath (the Bun binary running this suite) rather than `node`.
     const cliPath = path.resolve(__dirname, '..', 'src', 'index.ts');
@@ -240,7 +240,7 @@ test('round-trip: synthesized mdz → epub → mdz preserves declared values', {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const AdmZip = require('adm-zip');
     const inputManifest = {
-        mdx_version: '2.0.0',
+        mdz_version: '2.0.0',
         document: {
             id: '11111111-2222-3333-4444-555555555555',
             title: 'Round-Trip Title',
@@ -270,7 +270,7 @@ test('round-trip: synthesized mdz → epub → mdz preserves declared values', {
     assert.deepStrictEqual(finalManifest.document.authors, [{ name: 'Alice Author' }]);
     assert.deepStrictEqual(finalManifest.document.keywords, ['rt-keyword']);
     assert.strictEqual(finalManifest.document.license, 'CC-BY-4.0');
-    assert.strictEqual(finalManifest.mdx_version, '2.0.0');
+    assert.strictEqual(finalManifest.mdz_version, '2.0.0');
     assert.strictEqual(finalManifest.custom.import_source.kind, 'epub');
 
     // Body text survives turndown round-trip — heading + paragraph.

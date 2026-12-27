@@ -1,8 +1,9 @@
 /**
- * Info command - Displays MDX file information in terminal
+ * Info command - Displays MDZ file information in terminal
  */
 
 import fs from 'fs';
+import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import chalk from 'chalk';
 import ora from 'ora';
@@ -46,7 +47,7 @@ function configureTerminal() {
 }
 
 async function infoCommand(file, options) {
-    const spinner = ora('Reading MDX file...').start();
+    const spinner = ora('Reading MDZ file...').start();
 
     try {
         const filePath = path.resolve(file);
@@ -56,7 +57,7 @@ async function infoCommand(file, options) {
             process.exit(1);
         }
 
-        // Read MDX file
+        // Read MDZ file
         const zip = new AdmZip(filePath);
         const entries = zip.getEntries();
 
@@ -66,16 +67,16 @@ async function infoCommand(file, options) {
         // Extract manifest
         const manifestEntry = entries.find(e => e.entryName === 'manifest.json');
         if (!manifestEntry) {
-            spinner.fail(chalk.red('Invalid MDX file: missing manifest.json'));
+            spinner.fail(chalk.red('Invalid MDZ file: missing manifest.json'));
             process.exit(1);
         }
-        const manifest = JSON.parse(manifestEntry.getData().toString('utf8'));
+        const manifest = canonicalManifest(JSON.parse(manifestEntry.getData().toString('utf8')));
 
         spinner.stop();
 
         // Display header
         console.log('\n' + chalk.cyan('╔═══════════════════════════════════════════════════════════╗'));
-        console.log(chalk.cyan('║') + '  ' + chalk.bold.white('MDX Document Information') + '                                 ' + chalk.cyan('║'));
+        console.log(chalk.cyan('║') + '  ' + chalk.bold.white('MDZ Document Information') + '                                 ' + chalk.cyan('║'));
         console.log(chalk.cyan('╚═══════════════════════════════════════════════════════════╝'));
 
         // Document info
@@ -112,7 +113,7 @@ async function infoCommand(file, options) {
         console.log(chalk.gray('───────────────────────────────────────'));
         console.log(`  ${chalk.white('File:')}        ${path.basename(filePath)}`);
         console.log(`  ${chalk.white('Size:')}        ${formatSize(stats.size)}`);
-        console.log(`  ${chalk.white('MDX Version:')} ${manifest.mdx_version || '1.0.0'}`);
+        console.log(`  ${chalk.white('MDZ Version:')} ${manifest.mdz_version || '1.0.0'}`);
         console.log(`  ${chalk.white('Total Files:')} ${entries.filter(e => !e.isDirectory).length}`);
 
         // Assets summary

@@ -1,7 +1,7 @@
 /**
  * Minimal subset of the MDZ manifest shape the viewer actually consumes.
  *
- * This is NOT a duplicate of `implementations/typescript/mdx_format.ts` —
+ * This is NOT a duplicate of `implementations/typescript/mdz_format.ts` —
  * the viewer is intentionally read-only and doesn't need writer ergonomics
  * (setters, validators, cleanObject, etc.). Keeping a narrow internal type
  * lets the viewer ship independently of the full SDK.
@@ -85,7 +85,7 @@ export interface AssetEntry {
 }
 
 export interface Manifest {
-  mdx_version: string;
+  mdz_version: string;
   document: DocumentInfo;
   content: ContentConfig;
   assets?: {

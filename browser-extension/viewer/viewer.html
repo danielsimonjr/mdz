@@ -8,11 +8,7 @@
 </head>
 <body>
   <main id="viewer-host">
-    <p id="fallback-msg">
-      Loading MDZ viewer — if this message doesn't disappear, the extension's
-      bundled viewer JS isn't present. Run <code>npm run build</code> in
-      <code>packages/mdz-viewer</code> and copy the output here.
-    </p>
+    <p id="fallback-msg" role="status">Loading MDZ viewer…</p>
   </main>
   <script type="module" src="viewer.js"></script>
 </body>

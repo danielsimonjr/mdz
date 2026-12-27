@@ -1,72 +1,61 @@
-/**
- * Deterministic-build test for the browser extension (Phase 4.6.8).
- *
- * Runs the bundler twice in temp output paths and asserts the
- * resulting `.zip` files are byte-identical. AMO reviewers verify
- * by SHA-256, so non-determinism is a release blocker.
- */
-
-const { test } = require('node:test');
+/** Exercise the same packaging path used for release artifacts. */
+const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const crypto = require('node:crypto');
-
+const { execFileSync } = require('node:child_process');
+const AdmZip = require('adm-zip');
 const { buildExtensionZip, sha256 } = require('../build.js');
 
-function tempZipPath() {
-    return path.join(os.tmpdir(), `ext-build-${crypto.randomBytes(4).toString('hex')}.zip`);
-}
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'mdz-extension-'));
+const first = path.join(temp, 'first.zip');
+let zip;
+before(() => {
+    buildExtensionZip(first);
+    zip = new AdmZip(first);
+});
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
 
-test('build produces deterministic output across two runs', () => {
-    const a = tempZipPath();
-    const b = tempZipPath();
-    try {
-        buildExtensionZip(a);
-        buildExtensionZip(b);
-        const hashA = sha256(a);
-        const hashB = sha256(b);
-        assert.equal(hashA, hashB, 'two builds should produce byte-identical output');
-        // Sanity: also assert the content is non-empty.
-        const sizeA = fs.statSync(a).size;
-        assert.ok(sizeA > 1000, `zip suspiciously small: ${sizeA} bytes`);
-    } finally {
-        try { fs.unlinkSync(a); } catch {}
-        try { fs.unlinkSync(b); } catch {}
+test('two independent builds agree across working directories and timezones', () => {
+    const second = path.join(temp, 'second.zip');
+    execFileSync(process.execPath, [require.resolve('../build.js'), '--output', second], {
+        cwd: temp,
+        env: { ...process.env, TZ: 'Pacific/Honolulu' },
+    });
+    assert.equal(sha256(first), sha256(second));
+});
+
+test('build excludes test/ and host metadata', () => {
+    for (const entry of zip.getEntries()) {
+        assert.doesNotMatch(entry.entryName, /(^|\/)(test\/|\.DS_Store$|Thumbs\.db$|desktop\.ini$)/);
     }
 });
 
-test('build excludes test/ directory and host-specific metadata files', () => {
-    const out = tempZipPath();
-    try {
-        buildExtensionZip(out);
-        const AdmZip = require('adm-zip');
-        const zip = new AdmZip(out);
-        const names = zip.getEntries().map((e) => e.entryName);
-        assert.ok(!names.some((n) => n.startsWith('test/')), 'test/ entries leaked into the zip');
-        assert.ok(!names.some((n) => n.endsWith('.DS_Store')), '.DS_Store leaked');
-        assert.ok(!names.some((n) => n.endsWith('Thumbs.db')), 'Thumbs.db leaked');
-    } finally {
-        try { fs.unlinkSync(out); } catch {}
+test('build includes the manifest, extension files and standalone viewer', () => {
+    const names = zip.getEntries().map(e => e.entryName);
+    assert.ok(names.includes('manifest.json'));
+    for (const dir of ['background', 'content', 'popup', 'viewer', 'icons']) {
+        assert.ok(names.some(n => n.startsWith(dir + '/')), dir + ' entries missing');
     }
-});
+    const vendor = 'vendor/mdz-viewer.js';
+    const bytes = zip.readFile(vendor);
+    assert.ok(bytes?.length, 'viewer module missing or empty');
+    assert.deepEqual(bytes, fs.readFileSync(path.join(__dirname, '../../packages/mdz-viewer/dist/viewer.js')));
+    assert.ok(zip.readAsText('viewer/viewer.js').includes('../' + vendor));
 
-test('build includes manifest.json + every directory listed', () => {
-    const out = tempZipPath();
-    try {
-        buildExtensionZip(out);
-        const AdmZip = require('adm-zip');
-        const zip = new AdmZip(out);
-        const names = zip.getEntries().map((e) => e.entryName);
-        assert.ok(names.includes('manifest.json'), 'manifest.json missing');
-        for (const dir of ['background', 'content', 'popup', 'viewer', 'icons']) {
-            assert.ok(
-                names.some((n) => n.startsWith(`${dir}/`)),
-                `${dir}/ entries missing`,
-            );
-        }
-    } finally {
-        try { fs.unlinkSync(out); } catch {}
-    }
+    // Import from an isolated directory without access to workspace dependencies.
+    fs.writeFileSync(path.join(temp, 'viewer.mjs'), bytes);
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+        import assert from 'node:assert/strict';
+        globalThis.HTMLElement = class {};
+        const components = new Map();
+        globalThis.customElements = {
+            get: name => components.get(name),
+            define: (name, component) => components.set(name, component),
+        };
+        const viewer = await import('./viewer.mjs');
+        assert.equal(typeof viewer.MDZViewerElement, 'function');
+        assert.equal(components.get('mdz-viewer'), viewer.MDZViewerElement);
+    `], { cwd: temp });
 });

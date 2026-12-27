@@ -1,19 +1,14 @@
-# build-resources
+# Editor build resources
 
-Assets electron-builder consumes during installer generation.
+Generate the desktop icons from [the shared MDZ vector](../../tools/icons/mdz.svg)
+with `node tools/icons/build.mjs` from the repository root. The script uses
+the editor's optional Sharp dependency.
 
-| File | Purpose | Status |
-|---|---|---|
-| `entitlements.mac.plist` | macOS hardened-runtime entitlements (JIT for Pyodide, network client, user-selected file access) | ✅ shipped |
-| `installer.ico` | Windows NSIS installer icon | ⚠️ placeholder — replace with a 256×256 ICO before signed release |
-| `uninstaller.ico` | Windows uninstaller icon | ⚠️ placeholder |
-| `installer-header.ico` | Windows installer banner | ⚠️ placeholder |
-| `icon.png` | Linux desktop icon (512×512 PNG) | ⚠️ placeholder |
-
-The `.ico` and `.png` placeholders are 1×1 transparent PNGs renamed —
-electron-builder will fail loudly during a signed release build if they
-haven't been replaced with real artwork. See ROADMAP §2.3a.6 for the
-icon-design backlog.
+- `icon.png` is a 512 by 512 pixel application icon.
+- `icon.ico`, `installer.ico`, `uninstaller.ico` and `installer-header.ico`
+  contain six PNG sizes from 16 through 256 pixels for Windows.
+- `entitlements.mac.plist` declares macOS permissions for JIT, networking
+  and user-selected files.
 
 ## Adding signing certs
 
@@ -33,5 +28,5 @@ cd editor-desktop
 npm run dist
 ```
 
-In CI (`.github/workflows/release.yml`) these come from GitHub Actions
+In CI (`.github/workflows/release-editor.yml`) these come from GitHub Actions
 secrets of the same name.

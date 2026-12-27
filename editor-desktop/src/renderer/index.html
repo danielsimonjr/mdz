@@ -32,7 +32,7 @@
     hosted Worker emits the tighter form via response header.
   -->
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self';"/>
+        content="default-src 'self'; media-src 'self' blob:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self';"/>
   <title>MDZ Editor</title>
   <style>
     body { font-family: system-ui, sans-serif; margin: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: 1fr 220px; }
@@ -110,6 +110,8 @@
     .trust-warning { background: #fef3c7; color: #78350f; }
     .trust-error { background: #fee2e2; color: #7f1d1d; }
     .annotation-quote { margin: 0.25rem 0; padding-left: 0.6rem; border-left: 2px solid #ccc; color: #555; font-style: italic; font-size: 0.78rem; }
+    #comment-quote { max-height: 8rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #reply-dialog { max-width: min(32rem, 90vw); }
     .annotation-body { white-space: pre-wrap; word-break: break-word; }
     .annotation-replies { margin-top: 0.4rem; padding-left: 0.5rem; border-left: 1px dashed #ddd; }
     .annotation-replies .annotation { background: #f3f4f6; }
@@ -301,6 +303,8 @@
         <strong>Annotations</strong>
         <span id="annotation-count" class="asset-count">0</span>
       </div>
+      <button type="button" id="new-comment" disabled title="Select text in the source pane to comment">Comment on selection</button>
+      <button type="button" id="new-decision" hidden>Record decision</button>
       <div id="annotation-list" class="annotation-list"></div>
     </div>
   </aside>
@@ -309,5 +313,24 @@
     <div id="a11y-panel" class="a11y-panel" hidden role="region" aria-label="Accessibility issues"></div>
   </footer>
   <script type="module" src="./index.ts"></script>
+<dialog id="reply-dialog" aria-labelledby="reply-heading">
+  <form method="dialog">
+    <h2 id="reply-heading">Reply to annotation</h2>
+    <blockquote id="comment-quote" class="annotation-quote" hidden></blockquote>
+    <label id="decision-control" hidden>Decision
+      <select name="decision">
+        <option value="review-request-changes">Request changes</option>
+        <option value="review-accept">Accept</option>
+        <option value="review-reject">Reject</option>
+      </select>
+    </label>
+    <label>Message<br><textarea name="reply" required rows="5" cols="36" autofocus></textarea></label>
+    <p><label><input type="checkbox" name="sign"> Sign with an Ed25519 key</label></p>
+    <p>Signing uses an unencrypted Ed25519 PEM for this action only. The public key identifies the key holder. It does not verify their name or editorial authority.</p>
+    <p id="decision-scope" hidden>Decisions require a signature and cover the saved manuscript and manifest. Later edits invalidate verification.</p>
+    <button value="save">Save reply</button>
+    <button value="cancel" formnovalidate>Cancel</button>
+  </form>
+</dialog>
 </body>
 </html>

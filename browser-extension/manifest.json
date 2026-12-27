@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MDZ Viewer",
-  "description": "Render MDZ and legacy MDX archives inline in your browser. Works in Chrome, Edge, Firefox, Brave, and Arc.",
+  "description": "Render MDZ archives inline in your browser. Works in Chrome, Edge, Firefox, Brave, and Arc.",
   "version": "0.1.0",
   "author": "MDZ Format Authors",
   "icons": {

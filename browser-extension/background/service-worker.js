@@ -2,7 +2,7 @@
  * MDZ Viewer — background service worker.
  *
  * Responsibility:
- *   - Intercept navigations that end in `.mdz` or `.mdx` via a DNR
+ *   - Intercept navigations that end in `.mdz` via a DNR
  *     `regexSubstitution` rule — the original URL is captured by the
  *     regex and substituted into the viewer URL via `\0`.
  *   - MIME-type-based interception (via declarativeNetRequest response-
@@ -25,7 +25,7 @@ const ACCEPTED_MIMES = [
   "application/vnd.mdx-container+zip",
 ];
 
-// On install, register DNR rules that redirect .mdz / .mdx navigations
+// On install, register DNR rules that redirect .mdz navigations
 // to our viewer page. Uses regexSubstitution so the original URL lands
 // in the `?url=` parameter — literal `\0` (as we had before) would
 // produce the string "\0" in the URL, not the captured match.
@@ -54,7 +54,7 @@ chrome.runtime.onInstalled.addListener(async () => {
  * Build DNR rules. Two strategies, both registered:
  *
  * 1. Path-based `regexFilter` with `regexSubstitution` — fires on any
- *    URL ending in `.mdz` or `.mdx`. This is the primary rule because
+ *    URL ending in `.mdz`. This is the primary rule because
  *    it correctly substitutes the full original URL into the viewer's
  *    `?url=` parameter via the `\0` backreference (valid ONLY inside
  *    `regexSubstitution`, NOT inside `queryTransform` / `addOrReplaceParams`).

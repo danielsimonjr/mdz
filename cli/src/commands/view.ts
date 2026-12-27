@@ -1,8 +1,9 @@
 /**
- * View command - Opens MDX file in browser viewer
+ * View command - Opens MDZ file in browser viewer
  */
 
 import fs from 'fs';
+import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import http from 'http';
 import chalk from 'chalk';
@@ -16,7 +17,7 @@ const viewerHTML = `<!DOCTYPE html>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MDX Viewer</title>
+    <title>MDZ Viewer</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/11.1.1/marked.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
@@ -127,8 +128,8 @@ const viewerHTML = `<!DOCTYPE html>
 <body>
     <header class="header">
         <div class="logo">
-            <div class="logo-icon">MDX</div>
-            <span id="docTitle">MDX Viewer</span>
+            <div class="logo-icon">MDZ</div>
+            <span id="docTitle">MDZ Viewer</span>
         </div>
         <div id="docVersion" style="color: var(--text-muted);"></div>
     </header>
@@ -147,21 +148,21 @@ const viewerHTML = `<!DOCTYPE html>
         </main>
     </div>
     <script>
-        const MDX_DATA = __MDX_DATA__;
+        const MDZ_DATA = __MDZ_DATA__;
 
-        document.getElementById('docTitle').textContent = MDX_DATA.manifest.document?.title || 'MDX Document';
-        document.getElementById('title').textContent = MDX_DATA.manifest.document?.title || 'Untitled';
-        document.getElementById('description').textContent = MDX_DATA.manifest.document?.description || '';
-        document.getElementById('docVersion').textContent = 'v' + (MDX_DATA.manifest.document?.version || '1.0.0');
+        document.getElementById('docTitle').textContent = MDZ_DATA.manifest.document?.title || 'MDZ Document';
+        document.getElementById('title').textContent = MDZ_DATA.manifest.document?.title || 'Untitled';
+        document.getElementById('description').textContent = MDZ_DATA.manifest.document?.description || '';
+        document.getElementById('docVersion').textContent = 'v' + (MDZ_DATA.manifest.document?.version || '1.0.0');
 
-        const doc = MDX_DATA.manifest.document || {};
+        const doc = MDZ_DATA.manifest.document || {};
         const authors = doc.authors?.map(a => a.name).join(', ') || 'Unknown';
         const modified = doc.modified ? new Date(doc.modified).toLocaleDateString() : '';
         document.getElementById('metaInfo').innerHTML = \`\${authors} &bull; \${modified}\`;
 
         // Render markdown with v1.1 alignment support
-        let content = MDX_DATA.content || '';
-        for (const [assetPath, dataUrl] of Object.entries(MDX_DATA.assets || {})) {
+        let content = MDZ_DATA.content || '';
+        for (const [assetPath, dataUrl] of Object.entries(MDZ_DATA.assets || {})) {
             content = content.replace(new RegExp(assetPath.replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\$&'), 'g'), dataUrl);
         }
 
@@ -186,7 +187,7 @@ const viewerHTML = `<!DOCTYPE html>
 
         // Asset list
         const assetList = document.getElementById('assetList');
-        const assets = MDX_DATA.manifest.assets || {};
+        const assets = MDZ_DATA.manifest.assets || {};
         const icons = { images: '🖼️', video: '🎬', audio: '🎵', models: '📦', data: '📊', documents: '📄' };
         for (const [category, items] of Object.entries(assets)) {
             for (const item of items) {
@@ -195,7 +196,7 @@ const viewerHTML = `<!DOCTYPE html>
                 div.className = 'asset-item';
                 div.innerHTML = \`\${icons[category] || '📁'} \${name}\`;
                 div.onclick = () => {
-                    const url = MDX_DATA.assets[item.path];
+                    const url = MDZ_DATA.assets[item.path];
                     if (url) window.open(url, '_blank');
                 };
                 assetList.appendChild(div);
@@ -206,7 +207,7 @@ const viewerHTML = `<!DOCTYPE html>
 </html>`;
 
 async function viewCommand(file, options) {
-    const spinner = ora('Loading MDX file...').start();
+    const spinner = ora('Loading MDZ file...').start();
 
     try {
         const filePath = path.resolve(file);
@@ -216,17 +217,17 @@ async function viewCommand(file, options) {
             process.exit(1);
         }
 
-        // Read and parse MDX file
+        // Read and parse MDZ file
         const zip = new AdmZip(filePath);
         const entries = zip.getEntries();
 
         // Extract manifest
         const manifestEntry = entries.find(e => e.entryName === 'manifest.json');
         if (!manifestEntry) {
-            spinner.fail(chalk.red('Invalid MDX file: missing manifest.json'));
+            spinner.fail(chalk.red('Invalid MDZ file: missing manifest.json'));
             process.exit(1);
         }
-        const manifest = JSON.parse(manifestEntry.getData().toString('utf8'));
+        const manifest = canonicalManifest(JSON.parse(manifestEntry.getData().toString('utf8')));
 
         // Extract content
         const entryPoint = manifest.content?.entry_point || 'document.md';
@@ -253,8 +254,8 @@ async function viewCommand(file, options) {
         }
 
         // Create HTML with embedded data
-        const mdxData = { manifest, content, assets };
-        const html = viewerHTML.replace('__MDX_DATA__', JSON.stringify(mdxData));
+        const mdzData = { manifest, content, assets };
+        const html = viewerHTML.replace('__MDZ_DATA__', JSON.stringify(mdzData));
 
         // Start local server
         const port = parseInt(options.port) || 3000;

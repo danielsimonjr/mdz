@@ -3,8 +3,8 @@
  * map of path -> Uint8Array. Uses `fflate` (8KB gzipped) instead of JSZip
  * (40KB+ gzipped) to fit the viewer's size budget.
  *
- * Accepts both .mdz (new) and .mdx (legacy) archives transparently — the
- * format is byte-identical; only the extension / MIME type differs.
+ * Normalize the legacy version field on read while retaining the original
+ * archive entries for byte-level integrity checks.
  */
 
 import { unzipSync } from "fflate";
@@ -32,6 +32,8 @@ const MAX_ENTRY_COUNT = 10_000;
 
 export interface LoadedArchive {
   manifest: Manifest;
+  /** Populate a deferred entry before getAssetURL when streaming. */
+  loadAsset?: (path: string) => Promise<void>;
   /**
    * Read-only map of archive-relative path -> inflated bytes.
    *
@@ -89,6 +91,7 @@ export async function loadArchive(
   opts: {
     preferredLocales?: readonly string[];
     cache?: ArchiveCache | null;
+    streaming?: boolean;
   } = {},
 ): Promise<LoadedArchive> {
   // Cache is consulted ONLY for URL sources — for ArrayBuffer / Blob
@@ -99,14 +102,18 @@ export async function loadArchive(
     opts.cache === undefined ? defaultArchiveCache() : opts.cache;
   const cacheKey = typeof source === "string" ? source : null;
   const cached = cacheKey !== null && cache ? await cache.get(cacheKey) : null;
-  const bytes = cached ?? await toBytes(source);
-  const entries = inflateZip(bytes);
+  const remote = opts.streaming && !cached && typeof source === "string"
+    ? new URL(source, globalThis.location?.href) : null;
+  const ranges = remote && /^https?:$/.test(remote.protocol)
+    ? await openRanges(remote.href) : null;
+  const bytes = ranges ? null : cached ?? await toBytes(source);
+  const entries = ranges ? ranges.entries : inflateZip(bytes!);
 
   const manifestBytes = entries.get("manifest.json");
   if (!manifestBytes) {
     throw new ArchiveLoadError(
       "archive is missing manifest.json",
-      "This file is not a valid MDZ/MDX archive — manifest.json is missing.",
+      "This file is not a valid MDZ archive — manifest.json is missing.",
     );
   }
   const manifest = parseManifest(manifestBytes);
@@ -123,11 +130,12 @@ export async function loadArchive(
 
   // A successful HTTP response can still contain an invalid archive.
   // Only cache new downloads after parsing so a retry can fetch a corrected file.
-  if (cache && cacheKey !== null && cached === null) {
+  if (bytes && cache && cacheKey !== null && cached === null) {
     void cache.put(cacheKey, bytes);
   }
 
-  return { manifest, entries, content, activeLocale, localeTags, references };
+  const loadAsset = ranges ? (path: string) => ranges.loadAsset(path, manifest) : undefined;
+  return { manifest, entries, content, activeLocale, localeTags, references, loadAsset };
 }
 
 // ---------------------------------------------------------------------------
@@ -249,9 +257,16 @@ function parseManifest(bytes: Uint8Array): Manifest {
       "The archive's manifest is corrupt (not valid JSON).",
     );
   }
+  if (parsed && typeof parsed === "object" && "mdx_version" in parsed) {
+    if ("mdz_version" in parsed) {
+      throw new ArchiveLoadError("Conflicting version fields", "Use a single manifest version field.");
+    }
+    const { mdx_version, ...fields } = parsed;
+    parsed = { mdz_version: mdx_version, ...fields };
+  }
   if (!isManifest(parsed)) {
     throw new ArchiveLoadError(
-      "manifest.json is missing required fields (mdx_version, document, content)",
+      "manifest.json is missing required fields (mdz_version, document, content)",
       "The archive's manifest is missing required fields.",
     );
   }
@@ -262,7 +277,7 @@ function isManifest(v: unknown): v is Manifest {
   if (typeof v !== "object" || v === null) return false;
   const obj = v as Record<string, unknown>;
   return (
-    typeof obj.mdx_version === "string" &&
+    typeof obj.mdz_version === "string" &&
     typeof obj.document === "object" &&
     obj.document !== null &&
     typeof obj.content === "object" &&
@@ -375,4 +390,71 @@ function guessMimeFromPath(path: string): string {
   const lower = path.toLowerCase();
   const hit = Object.entries(EXT_TO_MIME).find(([ext]) => lower.endsWith(ext));
   return hit ? hit[1] : "application/octet-stream";
+}
+
+/** HTTP archives keep media compressed on the server until first use. */
+async function openRanges(source: string) {
+  const { ZipReader, HttpReader, Uint8ArrayWriter, ERR_HTTP_RANGE } =
+    await import("@zip.js/zip.js");
+  const reader = new ZipReader(new HttpReader(source, {
+    useRangeHeader: true, combineSizeEocd: true,
+  }), { useWebWorkers: false, checkSignature: true });
+  const entries = new Map<string, Uint8Array>();
+  const pending = new Map<string, () => Promise<Uint8Array>>();
+  let budget = MAX_TOTAL_INFLATED_BYTES;
+  let count = 0;
+  try {
+    for await (const file of reader.getEntriesGenerator()) {
+      const path = sanitizeArchivePath(file.filename);
+      if (!path || ++count > MAX_ENTRY_COUNT || pending.has(path) || entries.has(path)) {
+        throw new ArchiveLoadError("Unsafe or duplicate ZIP entry", "Invalid archive directory.");
+      }
+      if (file.directory) continue;
+      const read = async () => {
+        if (file.uncompressedSize > budget) {
+          throw new ArchiveLoadError("Inflation budget exceeded", "This archive is too large.");
+        }
+        budget -= file.uncompressedSize;
+        const data = await file.getData(new Uint8ArrayWriter());
+        if (data.byteLength !== file.uncompressedSize) {
+          throw new ArchiveLoadError("Entry length mismatch", "Invalid ZIP entry.");
+        }
+        return data;
+      };
+      if (path.startsWith("assets/") && !/\.md$/i.test(path)) pending.set(path, read);
+      else if (!path.startsWith("history/")) entries.set(path, await read());
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message === ERR_HTTP_RANGE) return null;
+    throw error;
+  } finally {
+    await reader.close();
+  }
+  const loading = new Map<string, Promise<void>>();
+  async function loadAsset(path: string, manifest: Manifest): Promise<void> {
+    const read = pending.get(path);
+    if (!read) return;
+    if (!loading.has(path)) {
+      loading.set(path, (async () => {
+        const data = await read();
+        const asset = Object.values(manifest.assets ?? {}).flat()
+          .find((entry) => entry?.path === path);
+        const hash = asset?.content_hash ?? asset?.checksum;
+        if (hash) {
+          const algorithm = hash.split(":", 1)[0];
+          if (algorithm !== "sha256" && algorithm !== "sha512") {
+            throw new ArchiveLoadError("Unsupported asset hash", "Cannot verify this asset in this browser.");
+          }
+          const digest = await crypto.subtle.digest(algorithm === "sha512" ? "SHA-512" : "SHA-256", data as BufferSource);
+          const hex = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
+          if (hash !== algorithm + ":" + hex) {
+            throw new ArchiveLoadError("Asset hash mismatch", "This asset failed verification.");
+          }
+        }
+        entries.set(path, data);
+      })());
+    }
+    await loading.get(path);
+  }
+  return { entries, loadAsset };
 }
