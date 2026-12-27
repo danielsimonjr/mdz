@@ -5,7 +5,7 @@
  *   editor-desktop/e2e/fixtures/sample.mdz
  *
  * The archive packs a minimal but realistic MDZ:
- *   - manifest.json declaring mdx_version 2.0.0, two locales (en/fr),
+ *   - manifest.json declaring mdz_version 2.0.0, two locales (en/fr),
  *     one image asset under `assets/images/`, and a delta-snapshots-v1
  *     extension entry.
  *   - document.md with one ::cell{language=python}, one ::fig, and a
@@ -53,7 +53,7 @@ const ONE_PX_PNG = Uint8Array.from([
 ]);
 
 const MANIFEST = {
-  mdx_version: "2.0.0",
+  mdz_version: "2.0.0",
   document: {
     id: "00000000-0000-0000-0000-0000000fixed",
     title: "E2E Sample Archive",
@@ -168,6 +168,7 @@ function build() {
     // and STORED matches the EPUB OCF §4.3 mimetype-first rule used
     // elsewhere in the codebase, even though that rule doesn't apply
     // to MDZ specifically.
+    mtime: new Date(1980, 0, 1),
     level: 0,
   });
 

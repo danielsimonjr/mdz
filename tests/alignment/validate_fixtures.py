@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the integrity of MDX v1.1 alignment test fixtures.
+"""Validate the integrity of MDZ v1.1 alignment test fixtures.
 
 This is NOT a parser test — this repo has no runtime Markdown alignment
 parser. It's a *fixture-integrity* test that verifies each fixture
@@ -21,7 +21,7 @@ Usage:
     python tests/alignment/validate_fixtures.py
 
 References:
-- spec/MDX_FORMAT_SPECIFICATION_v1.1.md — the v1.1 spec
+- spec/MDZ_FORMAT_SPECIFICATION_v1.1.md — the v1.1 spec
 - tests/alignment/README.md — fixture-by-fixture expected-feature table
 """
 

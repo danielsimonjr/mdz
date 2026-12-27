@@ -1,12 +1,12 @@
-# MDX Tool Builder Guide
+# MDZ Tool Builder Guide
 
-This guide is for developers building tools that work with MDX files: converters, validators, linters, search indexers, and other utilities.
+This guide is for developers building tools that work with MDZ files: converters, validators, linters, search indexers, and other utilities.
 
 ## Tool Categories
 
 | Category | Examples | Key Concerns |
 |----------|----------|--------------|
-| **Converters** | DOCX→MDX, MDX→PDF, MDX→HTML | Fidelity, asset handling, metadata mapping |
+| **Converters** | DOCX→MDZ, MDZ→PDF, MDZ→HTML | Fidelity, asset handling, metadata mapping |
 | **Validators** | Schema checkers, linters | Spec compliance, clear error messages |
 | **Indexers** | Search engines, catalogers | Metadata extraction, content parsing |
 | **Analyzers** | Word counters, link checkers | Content traversal, asset verification |
@@ -16,27 +16,27 @@ This guide is for developers building tools that work with MDX files: converters
 
 ## Converters
 
-### Importing to MDX
+### Importing to MDZ
 
-When converting other formats to MDX:
+When converting other formats to MDZ:
 
 #### From Markdown + Images
 
 ```python
-def markdown_folder_to_mdx(folder_path, output_path):
-    """Convert a folder with markdown and images to MDX."""
+def markdown_folder_to_mdz(folder_path, output_path):
+    """Convert a folder with markdown and images to MDZ."""
     md_file = find_main_markdown(folder_path)
     content = read_file(md_file)
 
     # Find all image references
     images = extract_image_refs(content)
 
-    # Rewrite paths to MDX structure
+    # Rewrite paths to MDZ structure
     for old_path, new_path in images:
         content = content.replace(old_path, f"assets/images/{new_path}")
 
-    # Build MDX
-    write_mdx(output_path, title_from_content(content), content,
+    # Build MDZ
+    write_mdz(output_path, title_from_content(content), content,
               [(f"{folder_path}/{old}", f"assets/images/{new}", guess_mime(old))
                for old, new in images])
 ```
@@ -51,7 +51,7 @@ Key mappings:
 - **Document Properties**: `docProps/core.xml` → manifest metadata
 
 ```python
-def docx_to_mdx(docx_path, output_path):
+def docx_to_mdz(docx_path, output_path):
     with zipfile.ZipFile(docx_path, 'r') as docx:
         # Extract document.xml for content
         doc_xml = docx.read('word/document.xml')
@@ -68,8 +68,8 @@ def docx_to_mdx(docx_path, output_path):
         core_xml = docx.read('docProps/core.xml')
         metadata = parse_docx_metadata(core_xml)
 
-    # Create MDX with extracted content and assets
-    create_mdx(output_path, content, assets, metadata)
+    # Create MDZ with extracted content and assets
+    create_mdz(output_path, content, assets, metadata)
 ```
 
 #### From HTML
@@ -79,13 +79,13 @@ def docx_to_mdx(docx_path, output_path):
 - Convert `<video>`, `<audio>` to extended directives
 - Extract `<title>`, `<meta>` for manifest
 
-### Exporting from MDX
+### Exporting from MDZ
 
 #### To HTML
 
 ```python
-def mdx_to_html(mdx_path, output_folder):
-    doc = read_mdx(mdx_path)
+def mdz_to_html(mdz_path, output_folder):
+    doc = read_mdz(mdz_path)
 
     # Convert markdown to HTML
     html_content = markdown_to_html(doc['content'])
@@ -111,12 +111,12 @@ def mdx_to_html(mdx_path, output_folder):
 #### To PDF
 
 Options:
-1. **Via HTML**: MDX → HTML → PDF (using wkhtmltopdf, Puppeteer, weasyprint)
+1. **Via HTML**: MDZ → HTML → PDF (using wkhtmltopdf, Puppeteer, weasyprint)
 2. **Direct**: Use a Markdown-to-PDF library with custom asset resolver
 
 ```python
-def mdx_to_pdf(mdx_path, output_path):
-    doc = read_mdx(mdx_path)
+def mdz_to_pdf(mdz_path, output_path):
+    doc = read_mdz(mdz_path)
 
     # Create temp directory with extracted assets
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -142,11 +142,11 @@ Validate manifest against the JSON schema:
 ```python
 import jsonschema
 
-MDX_MANIFEST_SCHEMA = {
+MDZ_MANIFEST_SCHEMA = {
     "type": "object",
-    "required": ["mdx_version", "document", "content"],
+    "required": ["mdz_version", "document", "content"],
     "properties": {
-        "mdx_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+        "mdz_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
         "document": {
             "type": "object",
             "required": ["id", "title", "created", "modified"],
@@ -167,24 +167,24 @@ MDX_MANIFEST_SCHEMA = {
 }
 
 def validate_manifest(manifest):
-    jsonschema.validate(manifest, MDX_MANIFEST_SCHEMA)
+    jsonschema.validate(manifest, MDZ_MANIFEST_SCHEMA)
 ```
 
 ### Structural Validation
 
 ```python
-def validate_structure(mdx_path):
+def validate_structure(mdz_path):
     issues = []
 
-    with zipfile.ZipFile(mdx_path, 'r') as mdx:
-        names = set(mdx.namelist())
+    with zipfile.ZipFile(mdz_path, 'r') as mdz:
+        names = set(mdz.namelist())
 
         # Required files
         if 'manifest.json' not in names:
             issues.append(('error', 'Missing manifest.json'))
             return issues
 
-        manifest = json.loads(mdx.read('manifest.json'))
+        manifest = json.loads(mdz.read('manifest.json'))
         entry = manifest.get('content', {}).get('entry_point', 'document.md')
 
         if entry not in names:
@@ -196,7 +196,7 @@ def validate_structure(mdx_path):
             if path not in names:
                 issues.append(('error', f'Missing asset: {path}'))
             elif 'hash' in asset:
-                actual_hash = hash_file(mdx.read(path))
+                actual_hash = hash_file(mdz.read(path))
                 if actual_hash != asset['hash']:
                     issues.append(('error', f'Hash mismatch: {path}'))
 
@@ -213,9 +213,9 @@ def validate_structure(mdx_path):
 ### Content Validation
 
 ```python
-def validate_content(mdx_path):
+def validate_content(mdz_path):
     issues = []
-    doc = read_mdx(mdx_path)
+    doc = read_mdz(mdz_path)
 
     # Check for broken asset references
     referenced = extract_asset_references(doc['content'])
@@ -242,15 +242,15 @@ def validate_content(mdx_path):
 For search indexing or catalog building:
 
 ```python
-def extract_metadata(mdx_path):
-    """Extract searchable metadata from MDX file."""
-    with zipfile.ZipFile(mdx_path, 'r') as mdx:
-        manifest = json.loads(mdx.read('manifest.json'))
+def extract_metadata(mdz_path):
+    """Extract searchable metadata from MDZ file."""
+    with zipfile.ZipFile(mdz_path, 'r') as mdz:
+        manifest = json.loads(mdz.read('manifest.json'))
         doc = manifest['document']
 
         # Get content for full-text search
         entry = manifest.get('content', {}).get('entry_point', 'document.md')
-        content = mdx.read(entry).decode('utf-8')
+        content = mdz.read(entry).decode('utf-8')
 
         # Extract plain text (strip markdown)
         plain_text = strip_markdown(content)
@@ -266,19 +266,19 @@ def extract_metadata(mdx_path):
             'modified': doc['modified'],
             'word_count': len(plain_text.split()),
             'full_text': plain_text,
-            'file_path': mdx_path,
-            'file_size': os.path.getsize(mdx_path)
+            'file_path': mdz_path,
+            'file_size': os.path.getsize(mdz_path)
         }
 ```
 
 ### Batch Processing
 
 ```python
-def index_mdx_folder(folder_path, index):
-    """Index all MDX files in a folder."""
+def index_mdz_folder(folder_path, index):
+    """Index all MDZ files in a folder."""
     for root, dirs, files in os.walk(folder_path):
         for file in files:
-            if file.endswith('.mdx'):
+            if file.endswith('.mdz'):
                 path = os.path.join(root, file)
                 try:
                     metadata = extract_metadata(path)
@@ -294,9 +294,9 @@ def index_mdx_folder(folder_path, index):
 ### Link Checker
 
 ```python
-def check_links(mdx_path):
-    """Check all links in an MDX document."""
-    doc = read_mdx(mdx_path)
+def check_links(mdz_path):
+    """Check all links in an MDZ document."""
+    doc = read_mdz(mdz_path)
     results = []
 
     # Extract all links
@@ -326,9 +326,9 @@ def check_links(mdx_path):
 ### Statistics Generator
 
 ```python
-def analyze_mdx(mdx_path):
-    """Generate statistics for an MDX document."""
-    doc = read_mdx(mdx_path)
+def analyze_mdz(mdz_path):
+    """Generate statistics for an MDZ document."""
+    doc = read_mdz(mdz_path)
     content = doc['content']
 
     # Text stats
@@ -369,10 +369,10 @@ def analyze_mdx(mdx_path):
 ```python
 import difflib
 
-def diff_mdx(path1, path2):
-    """Compare two MDX documents."""
-    doc1 = read_mdx(path1)
-    doc2 = read_mdx(path2)
+def diff_mdz(path1, path2):
+    """Compare two MDZ documents."""
+    doc1 = read_mdz(path1)
+    doc2 = read_mdz(path2)
 
     # Content diff
     content_diff = list(difflib.unified_diff(
@@ -410,7 +410,7 @@ def diff_mdx(path1, path2):
 Follow the pattern used by the reference CLI:
 
 ```
-mdx <command> [options] <file>
+mdz <command> [options] <file>
 
 Commands:
   view      Open document in browser
@@ -445,19 +445,19 @@ def convert_with_progress(input_path, output_path):
 ```python
 def main():
     try:
-        result = process_mdx(args.file)
+        result = process_mdz(args.file)
         print(json.dumps(result, indent=2))
         return 0
     except FileNotFoundError:
         print(f"Error: File not found: {args.file}", file=sys.stderr)
         return 1
     except zipfile.BadZipFile:
-        print(f"Error: Not a valid ZIP/MDX file: {args.file}", file=sys.stderr)
+        print(f"Error: Not a valid ZIP/MDZ file: {args.file}", file=sys.stderr)
         return 1
     except json.JSONDecodeError as e:
         print(f"Error: Invalid manifest JSON: {e}", file=sys.stderr)
         return 1
-    except MDXValidationError as e:
+    except MDZValidationError as e:
         print(f"Validation error: {e}", file=sys.stderr)
         return 2
 ```
@@ -493,4 +493,4 @@ def main():
 
 - [Implementation Guide](implementation-guide.md) - For building readers/writers
 - [Format Internals](format-internals.md) - Deep technical details
-- [Full Specification](../spec/MDX_FORMAT_SPECIFICATION.md) - Authoritative reference
+- [Full Specification](../spec/MDZ_FORMAT_SPECIFICATION.md) - Authoritative reference

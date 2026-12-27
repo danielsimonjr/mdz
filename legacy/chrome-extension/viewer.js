@@ -1,9 +1,9 @@
 /**
- * MDX Viewer - Chrome Extension
- * Read-only viewer for MDX (Markdown eXtended Container) files
+ * MDZ Viewer - Chrome Extension
+ * Read-only viewer for MDZ (Markdown Zipped Container) files
  */
 
-class MDXViewer {
+class MDZViewer {
     constructor() {
         this.document = null;
         this.assets = new Map();
@@ -158,7 +158,7 @@ class MDXViewer {
             // Read manifest
             const manifestFile = contents.file('manifest.json');
             if (!manifestFile) {
-                throw new Error('Invalid MDX file: missing manifest.json');
+                throw new Error('Invalid MDZ file: missing manifest.json');
             }
 
             const manifest = JSON.parse(await manifestFile.async('text'));
@@ -461,7 +461,7 @@ class MDXViewer {
                 <tr><th>Language</th><td>${doc.language || '—'}</td></tr>
                 <tr><th>Created</th><td>${formatDate(doc.created)}</td></tr>
                 <tr><th>Modified</th><td>${formatDate(doc.modified)}</td></tr>
-                <tr><th>MDX Version</th><td>${this.document.manifest.mdx_version || '—'}</td></tr>
+                <tr><th>MDZ Version</th><td>${this.document.manifest.mdz_version || '—'}</td></tr>
                 <tr><th>Document ID</th><td style="font-size:0.75rem;font-family:monospace;">${doc.id || '—'}</td></tr>
             </table>
         `;
@@ -596,4 +596,4 @@ ${content}
 }
 
 // Initialize viewer
-const viewer = new MDXViewer();
+const viewer = new MDZViewer();

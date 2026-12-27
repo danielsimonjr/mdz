@@ -22,7 +22,7 @@
  * are responsible for `<link rel="stylesheet" href="katex.min.css">`.
  * Without the CSS, equations render as fallback text, still readable.
  *
- * Spec reference: `spec/MDX_FORMAT_SPECIFICATION_v2.0.md` §5.1
+ * Spec reference: `spec/MDZ_FORMAT_SPECIFICATION_v2.0.md` §5.1
  * (Markdown extensions including math).
  */
 

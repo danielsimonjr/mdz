@@ -359,7 +359,7 @@ function buildMdzManifest(meta): Record<string, any> {
     // Open record: the optional blocks below (keywords, license, accessibility)
     // are attached conditionally, which the inferred literal type rejects.
     const m: Record<string, any> = {
-        mdx_version: '2.0.0',
+        mdz_version: '2.0.0',
         document: {
             id: normalizeUuid(meta.identifier),
             title: meta.title,

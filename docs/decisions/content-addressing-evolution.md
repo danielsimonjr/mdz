@@ -90,7 +90,7 @@ passing (§9.2).
 **Recommendation.** Yes, make it louder. Add a prominent
 deprecation notice in:
 
-- `spec/MDX_FORMAT_SPECIFICATION_v2.0.md` §9.2 (one full paragraph,
+- `spec/MDZ_FORMAT_SPECIFICATION_v2.0.md` §9.2 (one full paragraph,
   not a parenthetical).
 - The TypeScript type declarations (`@deprecated` JSDoc tag with
   removal version: v3.0).

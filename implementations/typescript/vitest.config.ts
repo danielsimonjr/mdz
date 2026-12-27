@@ -8,7 +8,7 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "text-summary"],
-      include: ["mdx_format.ts"],
+      include: ["mdz_format.ts"],
     },
   },
 });

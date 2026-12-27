@@ -302,9 +302,7 @@ function defaultUuid(): string {
  *     manifest timestamps).
  *   - `@context` defaults to the W3C URL unless overridden via body.
  *
- * Signing is NOT performed here. Phase 2.3b.4.3 keeps the persistence
- * unsigned; cryptographic signing lands in a follow-up PR with the
- * key-management UX needed to make it usable.
+ * The main process handles optional detached signing on save.
  */
 export function createAnnotation(opts: CreateAnnotationOptions): {
   annotation: Annotation;
@@ -376,19 +374,19 @@ export function findTrustWarnings(
       out.push({
         annotationId: a.id,
         severity: "error",
-        reason: "editor decision is unsigned — possible forgery",
+        reason: "editor identity and authority have not been independently verified",
       });
     } else if (a.role === "author" && !signed) {
       out.push({
         annotationId: a.id,
         severity: "warning",
-        reason: "author annotation is unsigned",
+        reason: "author identity has not been independently verified",
       });
     } else if (a.role === "reviewer" && !signed) {
       out.push({
         annotationId: a.id,
         severity: "warning",
-        reason: "reviewer annotation is unsigned (low trust)",
+        reason: "reviewer identity has not been independently verified",
       });
     }
   }

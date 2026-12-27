@@ -9,27 +9,27 @@ normalization, and conversion so we can measure:
   - Which fail (and in what way — missing bibliography, exotic LaTeX
     macros, inline raw HTML, etc.).
   - The distribution of archive sizes, cell counts, citation counts.
-  - The fraction that validate against the scientific-paper-v1 profile.
+  - Reproducible conversion of pinned local TeX sources with optional notebooks.
 
 Usage:
     python tools/corpus-fetcher/fetch_arxiv.py --count 10 --category cs.LG
-    python tools/corpus-fetcher/fetch_arxiv.py --list sample-ids.txt
+    python tools/corpus-fetcher/fetch_arxiv.py --list papers.json
 
 Ethics:
     - Respects arXiv's rate limit: 1 request / 3 seconds, no concurrent
       fetches. (arXiv API TOS, https://arxiv.org/help/api/user-manual.)
-    - Only fetches papers with explicitly permissive licenses (CC-BY-*,
+    - Only fetches papers with recognized local-use licenses (CC-BY-*,
       CC0, arXiv-perpetual — checks the license field before downloading
       the source tarball).
-    - Caches downloads under a user-specified --cache-dir so reruns don't
-      re-hit arXiv.
+    - Caches downloads under a user-specified --cache-dir so reruns do not
+      repeat successful source downloads.
     - Does NOT publish converted papers anywhere; the output directory is
       a local benchmark corpus only.
 
 Dependencies:
     - pandoc (3.0+) on PATH
     - Python 3.12+ (required for `tarfile.extractall(..., filter="data")`)
-    - urllib.request (stdlib)
+    - Bun and installed CLI dependencies for notebook import
 
 Status:
     Alpha. Phase 4.3 goal is 100 papers; this script handles the fetch +
@@ -43,7 +43,9 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import re
 import shutil
+import tempfile
 import subprocess
 import sys
 import tarfile
@@ -69,7 +71,7 @@ if sys.platform == "win32" and hasattr(sys.stdout, "buffer"):
 ARXIV_API = "https://export.arxiv.org/api/query"
 MIN_INTERVAL_SECONDS = 3  # TOS: "make no more than one request every three seconds"
 
-# Licenses arXiv flags as "permissive enough for downstream redistribution".
+# Local benchmark eligibility only. Redistribution requires separate review.
 # Conservative list; add to it only after verifying the license text.
 PERMISSIVE_LICENSES = {
     "http://arxiv.org/licenses/nonexclusive-distrib/1.0/",
@@ -78,6 +80,9 @@ PERMISSIVE_LICENSES = {
     "http://creativecommons.org/licenses/by-nc-sa/4.0/",  # non-commercial OK for local corpus
     "http://creativecommons.org/publicdomain/zero/1.0/",
 }
+
+
+PAPER_ID = re.compile(r"[0-9]{4}\.[0-9]{4,5}v[1-9][0-9]*")
 
 
 @dataclass
@@ -133,9 +138,11 @@ def _rate_limited_get(url: str) -> bytes:
         url,
         headers={"User-Agent": "mdz-corpus-fetcher/0.1 (https://github.com/danielsimonjr/mdz)"},
     )
-    with urlopen(req) as resp:
+    try:
+        with urlopen(req, timeout=120) as resp:
+            return resp.read()
+    finally:
         _last_request_at = time.time()
-        return resp.read()
 
 
 def search_papers(category: str, count: int) -> list[PaperMeta]:
@@ -167,11 +174,10 @@ def search_papers(category: str, count: int) -> list[PaperMeta]:
 
     papers: list[PaperMeta] = []
     for entry in root.findall("atom:entry", ns):
-        license_el = entry.find("atom:rights", ns) or entry.find("arxiv:license", ns)
-        license_url = (license_el.text or "").strip() if license_el is not None else ""
+        license_url = _text(entry, "arxiv:license") or _text(entry, "atom:rights")
         # Reject both missing licenses and non-permissive ones. A missing
         # license on arXiv means "all rights reserved" — not a safe default.
-        if license_url not in PERMISSIVE_LICENSES:
+        if license_url.replace("https://", "http://", 1) not in PERMISSIVE_LICENSES:
             continue
         arxiv_id_raw = _text(entry, "atom:id")
         if not arxiv_id_raw:
@@ -179,6 +185,8 @@ def search_papers(category: str, count: int) -> list[PaperMeta]:
             # crash the whole batch.
             continue
         arxiv_id = arxiv_id_raw.rsplit("/", 1)[-1]
+        if not PAPER_ID.fullmatch(arxiv_id):
+            continue
         title = _text(entry, "atom:title")
         summary = _text(entry, "atom:summary")
         authors = [
@@ -240,7 +248,16 @@ def download_source_tarball(meta: PaperMeta, cache_dir: Path) -> Path | None:
 # ---------------------------------------------------------------------------
 
 
-def convert_paper(meta: PaperMeta, tarball: Path, out_dir: Path) -> ConversionResult:
+def convert_paper(meta: PaperMeta, tarball: Path, out_dir: Path,
+                  notebook: Path | None = None) -> ConversionResult:
+    # Never mix extracted source files across runs or package output inside
+    # the extracted source tree.
+    with tempfile.TemporaryDirectory() as tmp:
+        return _convert(meta, tarball, out_dir, notebook, Path(tmp))
+
+
+def _convert(meta: PaperMeta, tarball: Path, out_dir: Path,
+             notebook: Path | None, work_dir: Path) -> ConversionResult:
     """Attempt to convert one arXiv source to MDZ.
 
     Returns ConversionResult with categorized error info on failure —
@@ -249,8 +266,9 @@ def convert_paper(meta: PaperMeta, tarball: Path, out_dir: Path) -> ConversionRe
     result = ConversionResult(arxiv_id=meta.arxiv_id, title=meta.title, succeeded=False)
 
     # Extract source tarball.
-    work_dir = out_dir / meta.arxiv_id
-    work_dir.mkdir(parents=True, exist_ok=True)
+    if not PAPER_ID.fullmatch(meta.arxiv_id):
+        result.error_category = "invalid-id"
+        return result
 
     # Fast-path: some arXiv /e-print URLs return a PDF (withdrawn LaTeX
     # source). tarfile.open raises a cryptic ReadError in that case, so
@@ -295,23 +313,22 @@ def convert_paper(meta: PaperMeta, tarball: Path, out_dir: Path) -> ConversionRe
         result.error_category = "no-main-tex"
         result.error_detail = f"no .tex file with \\documentclass found in {len(tex_files)} files"
         return result
-    main_tex = min(mains, key=lambda p: (len(p.parts), len(p.name)))
+    main_tex = min(mains, key=lambda p: (len(p.parts), len(p.name), str(p)))
 
     # Convert via pandoc → markdown.
-    md_path = work_dir / "document.md"
     filter_path = REPO_ROOT / "integrations" / "pandoc" / "mdz-filter.lua"
     try:
         proc = subprocess.run(
             [
                 "pandoc",
-                str(main_tex),
-                "-o",
-                str(md_path),
+                main_tex.name,
+                "--sandbox",
                 "--wrap=none",
                 "--from=latex+raw_tex",
-                "--to=markdown+attributes",
+                "--to=markdown",
                 f"--lua-filter={filter_path}",
             ],
+            cwd=main_tex.parent,
             capture_output=True,
             timeout=120,
             encoding="utf-8",
@@ -338,17 +355,42 @@ def convert_paper(meta: PaperMeta, tarball: Path, out_dir: Path) -> ConversionRe
         return result
 
     # Count cells + citations as a rough complexity / fidelity indicator.
-    md_text = md_path.read_text(encoding="utf-8", errors="replace")
+    md_text = proc.stdout
+    if not md_text.strip():
+        result.error_category = "empty-document"
+        return result
+    if proc.stderr:
+        result.fidelity_warnings.append(proc.stderr[:500])
+    notebook_assets = {}
+    if notebook:
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                archive = Path(tmp) / "notebook.mdz"
+                subprocess.run(
+                    ["bun", str(REPO_ROOT / "cli/src/index.ts"), "import-ipynb",
+                     str(notebook.resolve()), "-o", str(archive)],
+                    capture_output=True, check=True, timeout=120,
+                )
+                with zipfile.ZipFile(archive) as zf:
+                    nb = json.loads(zf.read("manifest.json"))
+                    md_text += "\n\n## Notebook\n\n" + zf.read("document.md").decode()
+                    notebook_assets = {name: zf.read(name) for name in zf.namelist()
+                                       if name.startswith("assets/")}
+                    result.fidelity_warnings.extend(nb["custom"].get("import_warnings", []))
+        except (OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+            result.error_category = "notebook-import"
+            result.error_detail = str(exc)
+            return result
     result.cell_count = md_text.count("::cell{")
     result.citation_count = md_text.count("::cite[")
 
     # Package into MDZ directly via zipfile. The `mdz create` CLI is
     # currently interactive and unsuitable for batch; a non-interactive
     # `mdz create --from-markdown <path>` is a Phase 2 follow-up.
-    mdz_path = work_dir / f"{meta.arxiv_id}.mdz"
+    mdz_path = out_dir / meta.arxiv_id / f"{meta.arxiv_id}.mdz"
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     manifest = {
-        "mdx_version": "2.0.0",
+        "mdz_version": "2.0.0",
         "document": {
             "id": str(uuid.uuid4()),
             "title": meta.title,
@@ -375,10 +417,19 @@ def convert_paper(meta: PaperMeta, tarball: Path, out_dir: Path) -> ConversionRe
             },
         },
     }
+    if notebook:
+        manifest["interactivity"] = nb["interactivity"]
+        manifest["content"]["extensions"].extend(["cell", "include"])
+        manifest["custom"]["notebook"] = nb["custom"]["import_source"]
+        if notebook_assets:
+            manifest["assets"] = {"images": [{"path": name} for name in notebook_assets]}
     try:
+        mdz_path.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(mdz_path, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False))
             zf.writestr("document.md", md_text)
+            for name, data in notebook_assets.items():
+                zf.writestr(name, data)
     except OSError as e:
         result.error_category = "mdz-packaging"
         result.error_detail = str(e)
@@ -439,6 +490,27 @@ def write_report(results: list[ConversionResult], out_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+def local_papers(path: Path):
+    """Load a fixed local batch without making HTTP requests."""
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("expected a nonempty array of papers")
+    batch = []
+    seen = set()
+    for row in rows:
+        paper_id = row["arxiv_id"]
+        if not PAPER_ID.fullmatch(paper_id) or paper_id in seen:
+            raise ValueError(f"expected unique versioned arXiv ID: {paper_id}")
+        seen.add(paper_id)
+        if row["license"].replace("https://", "http://", 1) not in PERMISSIVE_LICENSES:
+            raise ValueError(f"unsupported local license for {paper_id}")
+        meta = PaperMeta(paper_id, row["title"], "", row["authors"], "", "", [],
+                         row["license"], "", f"https://arxiv.org/e-print/{paper_id}")
+        notebook = path.parent / row["notebook"] if row.get("notebook") else None
+        batch.append((meta, path.parent / row["source"], notebook))
+    return batch
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--count", type=int, default=10, help="Number of papers to fetch")
@@ -465,7 +537,10 @@ def main() -> int:
         default=Path.home() / ".cache" / "mdz-corpus" / "report.json",
         help="Path for the conversion-result report",
     )
+    ap.add_argument("--list", type=Path, help="Offline JSON list of versioned papers and local sources")
     args = ap.parse_args()
+    if args.count < 1:
+        ap.error("--count must be positive")
 
     # Preflight: pandoc must be on PATH before we spend arXiv quota.
     if shutil.which("pandoc") is None:
@@ -480,15 +555,20 @@ def main() -> int:
     # whatever partial progress we have.
     args.report.parent.mkdir(parents=True, exist_ok=True)
 
-    print(f"Fetching {args.count} papers from category {args.category}...")
-    papers = search_papers(args.category, args.count)
-    print(f"Got {len(papers)} papers after license filter.")
+    if args.list:
+        try:
+            batch = local_papers(args.list)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            ap.error(f"invalid local batch: {exc}")
+    else:
+        batch = [(paper, None, None) for paper in search_papers(args.category, args.count)]
+        print(f"Got {len(batch)} papers after license filter.")
 
     results: list[ConversionResult] = []
     try:
-        for i, paper in enumerate(papers, 1):
-            print(f"[{i}/{len(papers)}] {paper.arxiv_id} — {paper.title[:60]}")
-            tarball = download_source_tarball(paper, args.cache_dir)
+        for i, (paper, source, notebook) in enumerate(batch, 1):
+            print(f"[{i}/{len(batch)}] {paper.arxiv_id} — {paper.title[:60]}")
+            tarball = source or download_source_tarball(paper, args.cache_dir)
             if not tarball:
                 results.append(
                     ConversionResult(
@@ -499,7 +579,7 @@ def main() -> int:
                     )
                 )
                 continue
-            result = convert_paper(paper, tarball, args.out_dir)
+            result = convert_paper(paper, tarball, args.out_dir, notebook)
             status = "OK" if result.succeeded else f"FAIL ({result.error_category})"
             print(f"    {status}")
             results.append(result)
@@ -509,7 +589,7 @@ def main() -> int:
         write_report(results, args.report)
         print(f"\nReport: {args.report}")
         print(f"Summary: {args.report.with_suffix('.md')}")
-    return 0
+    return 0 if results and all(r.succeeded for r in results) else 1
 
 
 if __name__ == "__main__":

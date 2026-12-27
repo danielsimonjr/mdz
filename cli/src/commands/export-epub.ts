@@ -28,6 +28,7 @@
 
 
 import fs from 'fs';
+import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import crypto from 'crypto';
 import AdmZip from 'adm-zip';     // read-only — input MDZ archive
@@ -54,7 +55,7 @@ async function exportEpub(inputPath, options) {
             spinner.fail(chalk.red('Not a valid MDZ archive (missing manifest.json)'));
             process.exit(2);
         }
-        const manifest = JSON.parse(manifestEntry.getData().toString('utf8'));
+        const manifest = canonicalManifest(JSON.parse(manifestEntry.getData().toString('utf8')));
 
         const entryPoint = (manifest.content && manifest.content.entry_point) || 'document.md';
         const contentEntry = entries.find((e) => e.entryName === entryPoint);

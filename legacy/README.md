@@ -43,6 +43,6 @@ Three reasons:
 ## Removal target
 
 These will be deleted entirely when Phase 0.1 closes (the
-`/mdx/**` → `/mdz/**` directory rename). At that point the
+MDZ directory rename). At that point the
 production paths will be the only ones in the tree and there's
 no need to preserve the history (it lives in git).

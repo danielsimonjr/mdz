@@ -3,7 +3,7 @@
   "title": "manifest declares an integrity.manifest_checksum that doesn't match",
   "rationale": "Per spec §16, security.integrity.manifest_checksum is the hash of the canonicalized manifest itself — the integrity anchor that signature verification chains against. A mismatch means either the manifest was tampered with after signing, OR the writer computed the hash wrong. Verifier MUST reject with a clear pointer to the mismatch.",
   "manifest": {
-    "mdx_version": "2.0.0",
+    "mdz_version": "2.0.0",
     "document": {
       "id": "00000000-0000-4000-8000-000000000004",
       "title": "Manifest Checksum Mismatch",

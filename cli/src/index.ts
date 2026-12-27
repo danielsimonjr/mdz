@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * MDZ CLI - Command-line tool for MDZ (Markdown Zipped Container) files.
@@ -37,7 +37,7 @@ ${chalk.cyan('╚═════════════════════
 
 program
   .name('mdz')
-  .description('CLI tool for working with MDZ (Markdown Zipped Container) files; reads legacy .mdx too')
+  .description('CLI tool for working with MDZ (Markdown Zipped Container) files')
   .version('2.0.0')
   .addHelpText('before', banner);
 
@@ -170,7 +170,7 @@ snapshot
 
 // Default action when file is passed directly
 program
-  .argument('[file]', 'MDZ (or legacy MDX) file to open')
+  .argument('[file]', 'MDZ file to open')
   .action((file) => {
     // Accept both .mdz (current) and .mdx (legacy through 2027-01-01).
     if (file && (file.endsWith('.mdz') || file.endsWith('.mdx'))) {

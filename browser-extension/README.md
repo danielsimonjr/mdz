@@ -1,7 +1,6 @@
 # MDZ Viewer — Browser Extension
 
-Universal WebExtensions-compatible browser extension that renders MDZ and
-legacy MDX archives inline. Works in Chrome, Edge, Firefox, Brave, and Arc
+Universal WebExtensions-compatible browser extension that renders MDZ archives inline. Works in Chrome, Edge, Firefox, Brave, and Arc
 from a single build — targets Manifest V3.
 
 **Status:** 0.1.0-alpha skeleton. Core detection + viewer wiring is in
@@ -16,7 +15,7 @@ browser-extension/
 ├── background/
 │   └── service-worker.js      DNR rule registration; message bus
 ├── content/
-│   └── archive-detector.js    Enhance .mdz/.mdx links on arbitrary pages
+│   └── archive-detector.js    Enhance .mdz links on arbitrary pages
 ├── popup/
 │   ├── popup.html             Toolbar popup: URL input + drop zone
 │   └── popup.js
@@ -65,6 +64,6 @@ cp packages/mdz-viewer/dist/mdz-viewer.js browser-extension/vendor/mdz-viewer.js
 
 | Permission | Why |
 |------------|-----|
-| `declarativeNetRequest` | Path-based (`.mdz`/`.mdx`) and MIME-based rules that redirect archive URLs to the built-in viewer page |
-| `declarativeNetRequestWithHostAccess` | Required because the DNR rule applies to arbitrary origins (any page that serves `.mdz` or `.mdx`) |
+| `declarativeNetRequest` | Path-based (`.mdz`) and MIME-based rules that redirect archive URLs to the built-in viewer page |
+| `declarativeNetRequestWithHostAccess` | Required because the DNR rule applies to arbitrary origins (any page that serves `.mdz`) |
 | `<all_urls>` host permission | Content script enhances `<a href="*.mdz">` links on any page with an "Open" button; `chrome.tabs.create` from the popup also uses it. (We deliberately do NOT request `activeTab` or `storage` — neither is used by the 0.1 build.) |

@@ -226,7 +226,7 @@ cross-file reference resolution planned for v2.1.
 
 | Command / feature | Status | Notes |
 |-------------------|--------|-------|
-| `mdz view <file>` | ✓ works | Opens MDZ/MDX in browser viewer |
+| `mdz view <file>` | ✓ works | Opens MDZ/MDZ in browser viewer |
 | `mdz info <file>` | ✓ works | Shows manifest summary |
 | `mdz extract <file> [out]` | ✓ works | Unzips the archive |
 | `mdz edit <file>` | ✓ works | Interactive terminal editor |

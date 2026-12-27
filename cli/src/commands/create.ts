@@ -216,12 +216,8 @@ async function createCommand(name, options) {
         const timestamp = new Date().toISOString();
         const docId = crypto.randomUUID();
 
-        // Build manifest. The field name is `mdx_version` for backward-compat
-        // with every archive ever written (renaming the field would break
-        // every v1.1/v2.0 reader); the VALUE is the current spec version.
-        // See CHANGELOG "Renamed MDX → MDZ" for the rationale.
         const manifest: Record<string, any> = {
-            mdx_version: '2.0.0',
+            mdz_version: '2.0.0',
             document: {
                 id: docId,
                 title: answers.title,

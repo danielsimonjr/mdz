@@ -37,7 +37,7 @@ if sys.platform == "win32" and hasattr(sys.stdout, "buffer"):
 # this and mutates exactly one field. Keep it minimal so the mutations
 # stay small and obvious.
 VALID_BASELINE: dict = {
-    "mdx_version": "2.0.0",
+    "mdz_version": "2.0.0",
     "document": {
         "id": "12345678-1234-4234-8234-123456789abc",
         "title": "Baseline",
@@ -118,10 +118,10 @@ def test_baseline_validates() -> None:
 # Required field rejections
 # ---------------------------------------------------------------------------
 
-def test_missing_mdx_version() -> None:
+def test_missing_mdz_version() -> None:
     m = deepcopy(VALID_BASELINE)
-    del m["mdx_version"]
-    _expect_invalid(m, "missing mdx_version")
+    del m["mdz_version"]
+    _expect_invalid(m, "missing mdz_version")
 
 
 def test_missing_document_id() -> None:
@@ -146,10 +146,10 @@ def test_missing_content_entry_point() -> None:
 # Format / pattern rejections
 # ---------------------------------------------------------------------------
 
-def test_non_semver_mdx_version() -> None:
+def test_non_semver_mdz_version() -> None:
     m = deepcopy(VALID_BASELINE)
-    m["mdx_version"] = "2.0"  # missing patch
-    _expect_invalid(m, "non-semver mdx_version")
+    m["mdz_version"] = "2.0"  # missing patch
+    _expect_invalid(m, "non-semver mdz_version")
 
 
 def test_non_uuid_document_id() -> None:
@@ -197,7 +197,7 @@ def test_bad_signature_algorithm() -> None:
 def test_bad_derived_from_relation() -> None:
     m = deepcopy(VALID_BASELINE)
     m["document"]["derived_from"] = [
-        {"id": "urn:mdx:doc:src", "relation": "inspired-by"}  # not in enum
+        {"id": "urn:mdz:doc:src", "relation": "inspired-by"}  # not in enum
     ]
     _expect_invalid(m, "bad derived_from.relation")
 
@@ -233,7 +233,7 @@ def test_unknown_document_property() -> None:
 # ---------------------------------------------------------------------------
 # locales structural rejections (only those expressible in JSON Schema;
 # `default must be in available[].tag` is an invariant enforced by
-# MDXManifest.validate() instead.)
+# MDZManifest.validate() instead.)
 # ---------------------------------------------------------------------------
 
 def test_locales_empty_available() -> None:
@@ -257,11 +257,11 @@ def test_locales_missing_required_tag() -> None:
 
 TESTS = [
     test_baseline_validates,
-    test_missing_mdx_version,
+    test_missing_mdz_version,
     test_missing_document_id,
     test_missing_document_title,
     test_missing_content_entry_point,
-    test_non_semver_mdx_version,
+    test_non_semver_mdz_version,
     test_non_uuid_document_id,
     test_bad_content_hash_algorithm,
     test_bad_did_format,

@@ -2,14 +2,14 @@
 //!
 //! MDZ (Markdown Zipped Container) is a single-file format for executable
 //! scientific papers. This crate provides a **read-side** implementation:
-//! parse an `.mdz` or legacy `.mdx` archive, validate the manifest, extract
+//! parse an `.mdz` archive, validate the manifest, extract
 //! assets, and (with the `verify` feature) check content hashes and
 //! signature-chain structure.
 //!
 //! ## Scope of the 0.1.0-alpha
 //!
 //! Ships:
-//! - [`Archive::open`] — load a `.mdz` / `.mdx` archive from bytes.
+//! - [`Archive::open`] — load a `.mdz` archive from bytes.
 //! - [`Manifest`] — structural representation of `manifest.json` fields the
 //!   Rust binding cares about (writer ergonomics are not on the roadmap).
 //! - [`Archive::entry`] — read any archive-relative path as bytes.
@@ -49,7 +49,7 @@
 //!
 //! println!("Title:  {}", archive.manifest().document.title);
 //! println!("Format: {} ({} entries)",
-//!     archive.manifest().mdx_version,
+//!     archive.manifest().mdz_version,
 //!     archive.entry_count());
 //!
 //! let markdown = archive.document_content(&[])?;
@@ -192,9 +192,8 @@ pub enum IntegrityError {
 #[derive(Debug, Clone, Deserialize)]
 pub struct Manifest {
     /// Spec version the archive declares (`"1.1.0"`, `"2.0.0"`, etc.).
-    /// Field name is `mdx_version` on-disk for backward compat with every
-    /// archive ever written; readers MUST accept both naming conventions.
-    pub mdx_version: String,
+    #[serde(alias = "mdx_version")]
+    pub mdz_version: String,
 
     /// Document-level metadata.
     pub document: DocumentInfo,
@@ -323,6 +322,9 @@ pub struct SecurityConfig {
     /// Integrity configuration.
     #[serde(default)]
     pub integrity: Option<IntegrityConfig>,
+    /// Declared runtime permissions. These are metadata, not authorization.
+    #[serde(default)]
+    pub permissions: Option<serde_json::Map<String, serde_json::Value>>,
     /// Multi-signature chain (v2.0 §16).
     #[serde(default)]
     pub signatures: Vec<SignatureEntry>,
@@ -348,6 +350,15 @@ pub struct SignatureEntry {
     pub signer: SignerIdentity,
     /// Signature algorithm (Ed25519, RS256, ES256).
     pub algorithm: String,
+    /// Declared scope of the signed material.
+    #[serde(default)]
+    pub scope: Option<String>,
+    /// Canonical representation used by the signer.
+    #[serde(default)]
+    pub canonicalization: Option<String>,
+    /// Optional certificate accompanying the signature.
+    #[serde(default)]
+    pub certificate: Option<String>,
     /// Base64 signature bytes.
     pub signature: String,
     /// ISO 8601 timestamp when signed (spec §16.2). Optional; the
@@ -452,10 +463,6 @@ pub const MAX_ENTRY_COUNT: usize = 10_000;
 impl Archive {
     /// Parse an MDZ archive from a byte buffer.
     ///
-    /// Accepts both `.mdz` (current) and `.mdx` (legacy, readable through
-    /// 2027-01-01) archives — the format is byte-identical; only the
-    /// extension and MIME type differ.
-    ///
     /// Fails if:
     /// - The buffer is not a valid ZIP archive.
     /// - `manifest.json` is missing, unparseable, or missing required fields.
@@ -529,6 +536,10 @@ impl Archive {
             .clone();
         let manifest: Manifest = serde_json::from_slice(&manifest_raw)
             .map_err(|e| Error::Manifest(format!("manifest.json parse error: {}", e)))?;
+
+        if manifest.mdz_version.trim().is_empty() {
+            return Err(Error::Manifest("empty mdz_version".into()));
+        }
 
         Ok(Archive {
             manifest,

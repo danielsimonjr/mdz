@@ -267,7 +267,7 @@ function renderLandingBody(nonce: string): string {
   return `
   <header>
     <h1>MDZ Viewer</h1>
-    <p>Render any <strong>MDZ</strong> (or legacy <strong>.mdx</strong>) archive at a URL.
+    <p>Render any <strong>MDZ</strong> archive at a URL.
     Free, no sign-up. Archives never transit our servers.</p>
   </header>
   <main>

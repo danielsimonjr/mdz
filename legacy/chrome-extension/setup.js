@@ -1,5 +1,5 @@
 /**
- * MDX Viewer Extension Setup Script
+ * MDZ Viewer Extension Setup Script
  * Downloads required libraries and generates icons
  *
  * Run with: node setup.js
@@ -89,7 +89,7 @@ function generateIconPlaceholder(size, filename) {
 }
 
 async function main() {
-    console.log('MDX Viewer Extension Setup\n');
+    console.log('MDZ Viewer Extension Setup\n');
 
     // Download libraries
     console.log('Downloading libraries...');

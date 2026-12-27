@@ -114,7 +114,7 @@ async function main() {
     return;
   }
 
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({executablePath: process.env.CHROME_PATH});
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
 

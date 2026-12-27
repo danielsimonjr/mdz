@@ -340,7 +340,7 @@ function buildManifest(nb, ctx) {
         : undefined;
 
     const manifest: Record<string, any> = {
-        mdx_version: '2.0.0',
+        mdz_version: '2.0.0',
         document: {
             id: crypto.randomUUID(),
             title: title,

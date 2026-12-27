@@ -17,7 +17,7 @@
  * class to the pane's parent element.
  */
 
-import { renderMarkdown } from "@mdz-format/viewer";
+import { renderMarkdown, observeMedia } from "@mdz-format/viewer";
 
 import {
   applyModeClass,
@@ -32,6 +32,7 @@ export { applyModeClass, makeDebouncer, modeClassName } from "./editor-pane-help
 export interface EditorPaneOptions {
   /** Initial markdown source. */
   initialContent?: string;
+  resolveMedia?: (path: string) => Promise<string | null>;
   /** Initial view mode. */
   mode?: ViewMode;
   /** Debounce window for the source → preview render. */
@@ -110,11 +111,15 @@ export async function createEditorPane(
   let mode: ViewMode = opts.mode ?? "split";
   applyModeClass(hosts.modeHost, mode);
 
+  let releaseMedia: (() => void) | undefined;
   const renderPreview = (source: string): void => {
     try {
+      releaseMedia?.();
       hosts.previewHost.innerHTML = renderMarkdown(source, {
         resolveAsset: () => null,
+        deferMedia: Boolean(opts.resolveMedia),
       });
+      if (opts.resolveMedia) releaseMedia = observeMedia(hosts.previewHost, opts.resolveMedia);
       opts.onPreviewRendered?.(hosts.previewHost);
     } catch (e) {
       hosts.previewHost.textContent = `Preview error: ${(e as Error).message}`;
@@ -183,6 +188,7 @@ export async function createEditorPane(
     },
     destroy: () => {
       debouncer.cancel();
+      releaseMedia?.();
       view.destroy();
     },
   };

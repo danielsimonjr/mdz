@@ -7,7 +7,7 @@
         "C:/mcp-servers/memory-mcp/dist/index.js"
       ],
       "env": {
-        "MEMORY_FILE_PATH": "c:/users/danie/dropbox/github/mdx/memory.db",
+        "MEMORY_FILE_PATH": "c:/users/danie/dropbox/github/mdz/memory.db",
         "MEMORY_STORAGE_TYPE": "sqlite"
       }
     },
@@ -19,7 +19,7 @@
         "deepthinking-mcp"
       ],
       "env": {
-		  "MCP_EXPORT_PATH": "c:\\users\\daniel\\dropbox\\github\\mdx\\output\\"
+		  "MCP_EXPORT_PATH": "c:\\users\\daniel\\dropbox\\github\\mdz\\output\\"
 	  }
     }
   }

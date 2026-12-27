@@ -37,6 +37,7 @@ test.describe("editor smoke", () => {
       "pickIpynb",
       "pickOpen",
       "pickSave",
+      "readVideo",
       "saveAnnotation",
       "saveToPath",
     ]);

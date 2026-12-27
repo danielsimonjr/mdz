@@ -23,8 +23,8 @@ Implementations covered:
 
 | ID | Path | Role |
 |---|---|---|
-| **TS** | `implementations/typescript/mdx_format.ts` | Reference TypeScript writer + reader |
-| **PY** | `implementations/python/mdx_format.py` | Reference Python writer + reader |
+| **TS** | `implementations/typescript/mdz_format.ts` | Reference TypeScript writer + reader |
+| **PY** | `implementations/python/mdz_format.py` | Reference Python writer + reader |
 | **RS** | `bindings/rust/` | Rust binding (read + verify; no writer) |
 | **VW** | `packages/mdz-viewer/` | `<mdz-viewer>` web component (read-only viewer) |
 | **HV** | `packages/mdz-viewer-hosted/` | Cloudflare Worker hosting `<mdz-viewer>` |
@@ -36,7 +36,7 @@ Implementations covered:
 
 | Field | Required | TS | PY | RS | VW | CLI | ED |
 |---|---|---|---|---|---|---|---|
-| `mdx_version` | MUST | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `mdz_version` | MUST | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `document.id` | MUST | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `document.title` | MUST | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `document.created` | MUST | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |

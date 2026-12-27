@@ -1,8 +1,9 @@
 /**
- * Validate command - Validates MDX file structure and manifest
+ * Validate command - Validates MDZ file structure and manifest
  */
 
 import fs from 'fs';
+import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import chalk from 'chalk';
 import ora from 'ora';
@@ -17,7 +18,7 @@ const Level = {
     INFO: 'info'
 };
 
-class MDXValidator {
+class MDZValidator {
 
   entries: any;
 
@@ -86,7 +87,7 @@ class MDXValidator {
         if (manifestEntry) {
             try {
                 const manifestData = manifestEntry.getData().toString('utf8');
-                this.manifest = JSON.parse(manifestData);
+                this.manifest = canonicalManifest(JSON.parse(manifestData));
                 this.validateManifest(fileNames);
             } catch (e) {
                 this.addIssue(Level.ERROR, 'Invalid manifest.json', e.message);
@@ -118,10 +119,10 @@ class MDXValidator {
         const manifest = this.manifest;
 
         // Required top-level fields
-        if (!manifest.mdx_version) {
-            this.addIssue(Level.ERROR, 'Missing required field: mdx_version');
-        } else if (!/^\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?$/.test(manifest.mdx_version)) {
-            this.addIssue(Level.WARNING, 'mdx_version should follow SemVer format', manifest.mdx_version);
+        if (!manifest.mdz_version) {
+            this.addIssue(Level.ERROR, 'Missing required field: mdz_version');
+        } else if (!/^\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?$/.test(manifest.mdz_version)) {
+            this.addIssue(Level.WARNING, 'mdz_version should follow SemVer format', manifest.mdz_version);
         }
 
         // Document section
@@ -461,11 +462,11 @@ class MDXValidator {
 }
 
 async function validateCommand(file, options) {
-    const spinner = ora('Validating MDX file...').start();
+    const spinner = ora('Validating MDZ file...').start();
 
     try {
         const filePath = path.resolve(file);
-        const validator = new MDXValidator(filePath);
+        const validator = new MDZValidator(filePath);
         // Resolve a `--profile` flag up-front so a bogus name surfaces
         // even when manifest.json is malformed (a typo in `--profile`
         // is a CLI-input error, not contingent on archive validity).
@@ -515,7 +516,7 @@ async function validateCommand(file, options) {
 
         // Display header
         console.log('\n' + chalk.cyan('╔═══════════════════════════════════════════════════════════╗'));
-        console.log(chalk.cyan('║') + '  ' + chalk.bold.white('MDX Validation Report') + '                                    ' + chalk.cyan('║'));
+        console.log(chalk.cyan('║') + '  ' + chalk.bold.white('MDZ Validation Report') + '                                    ' + chalk.cyan('║'));
         console.log(chalk.cyan('╚═══════════════════════════════════════════════════════════╝'));
 
         console.log(`\n${chalk.white('File:')} ${path.basename(filePath)}`);
@@ -630,5 +631,5 @@ function collectA11yScans(validator) {
 }
 
 export default validateCommand;
-export { MDXValidator };
+export { MDZValidator };
 export { collectA11yScans };

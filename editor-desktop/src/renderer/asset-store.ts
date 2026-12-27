@@ -25,7 +25,9 @@ export type AssetCategory =
 export interface AssetEntry {
   /** Archive-relative path, always `assets/<category>/<basename>`. */
   path: string;
-  /** Inflated bytes. */
+  /** Unloaded archive videos retain their original source even after rename. */
+  deferred?: () => Promise<Uint8Array>;
+  /** Inflated bytes. Empty until materialize() for deferred videos. */
   bytes: Uint8Array;
   /** SHA-256 in spec format `sha256:<hex>`. */
   contentHash: string;
@@ -37,7 +39,7 @@ export interface AssetEntry {
 
 /**
  * Compute SHA-256 over `bytes` and return `sha256:<hex>` per
- * `spec/MDX_FORMAT_SPECIFICATION_v2.0.md` §9.3.
+ * `spec/MDZ_FORMAT_SPECIFICATION_v2.0.md` §9.3.
  */
 export type Hasher = (bytes: Uint8Array) => Promise<string>;
 
@@ -163,6 +165,23 @@ export class AssetStore {
     return entry;
   }
 
+  async materialize(path: string): Promise<AssetEntry | undefined> {
+    const entry = this.#entries.get(path);
+    if (!entry?.deferred) return entry;
+    const bytes = await entry.deferred();
+    const contentHash = await this.#hasher(bytes);
+    if (this.#entries.get(path) !== entry) return undefined;
+    Object.assign(entry, { bytes, contentHash, sizeBytes: bytes.length });
+    delete entry.deferred;
+    return entry;
+  }
+
+  async prepareSave(): Promise<void> {
+    for (const entry of this.#entries.values()) {
+      if (entry.deferred) await this.materialize(entry.path);
+    }
+  }
+
   /** Look up an entry by archive path. */
   get(path: string): AssetEntry | undefined {
     return this.#entries.get(path);
@@ -262,7 +281,10 @@ export class AssetStore {
    */
   toEntriesMap(): Map<string, Uint8Array> {
     const m = new Map<string, Uint8Array>();
-    for (const e of this.#entries.values()) m.set(e.path, e.bytes);
+    for (const e of this.#entries.values()) {
+      if (e.deferred) throw new Error("Cannot save unloaded media.");
+      m.set(e.path, e.bytes);
+    }
     return m;
   }
 
@@ -272,8 +294,22 @@ export class AssetStore {
    * existing content_hashes correctly (the manifest the archive
    * shipped with may be stale or missing hashes).
    */
-  async loadFromArchive(entries: ReadonlyMap<string, Uint8Array>): Promise<void> {
+  async loadFromArchive(entries: ReadonlyMap<string, Uint8Array>,
+    videos?: ReadonlyMap<string, number>, readVideo?: (path: string) => Promise<Uint8Array>): Promise<void> {
     this.#entries.clear();
+    if (videos && readVideo) {
+      for (const [path, sizeBytes] of videos) {
+        const { mimeType } = classify(path);
+        let pending: Promise<Uint8Array> | undefined;
+        this.#entries.set(path, {
+          path, mimeType, sizeBytes, bytes: new Uint8Array(), contentHash: "",
+          deferred: () => pending ??= readVideo(path).catch(error => {
+            pending = undefined;
+            throw error;
+          }),
+        });
+      }
+    }
     for (const [path, bytes] of entries) {
       if (!path.startsWith("assets/")) continue;
       const baseName = stripPath(path);

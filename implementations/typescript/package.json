@@ -1,15 +1,16 @@
 {
-  "name": "mdx-format",
+  "name": "mdz-format",
   "version": "1.1.0",
-  "description": "Reference TypeScript implementation of the MDX (Markdown eXtended Container) format",
+  "description": "Reference TypeScript implementation of the MDZ (Markdown Zipped Container) format",
   "type": "module",
-  "main": "mdx_format.ts",
+  "main": "mdz_format.ts",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "dependencies": {
+    "chevrotain": "^11.0.3",
     "jszip": "^3.10.1"
   },
   "devDependencies": {

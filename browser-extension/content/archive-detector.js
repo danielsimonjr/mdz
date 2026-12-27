@@ -1,7 +1,7 @@
 /**
  * Archive detector — content script.
  *
- * Runs on every page and detects `<a href="...mdz">` / `<a href="...mdx">`
+ * Runs on every page and detects `<a href="...mdz">`
  * links. Adds a small badge next to each one that lets the user open it
  * in the MDZ viewer without downloading. The DNR rule in the service
  * worker handles the direct-navigation case (MIME-type intercept); this

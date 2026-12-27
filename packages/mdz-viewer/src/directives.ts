@@ -25,9 +25,10 @@
  * Spec references:
  *   - `spec/grammar/mdz-directives.abnf` (block + inline grammar)
  *   - `spec/directives/references-csl.md` (citation + bibliography)
- *   - `spec/MDX_FORMAT_SPECIFICATION_v2.0.md` §11 (cells), §12 (includes)
+ *   - `spec/MDZ_FORMAT_SPECIFICATION_v2.0.md` §11 (cells), §12 (includes)
  */
 
+import { marked } from "marked";
 import { renderCslEntry, formatInlineCitation, type CslEntry } from "./references.js";
 import { escapeHtml } from "./escape.js";
 
@@ -159,9 +160,8 @@ const BIBLIOGRAPHY_LINE = /^::bibliography(?:\{([^}]*)\})?\s*$/;
  * brace-attrs taking precedence (matching the pandoc Lua filter).
  */
 const INCLUDE_LINE = /^::include\[(.*?)\](?:\{([^}]*)\})?\s*$/;
-/** Hard cap on `::include` recursion depth — same as the Phase 4.4
- *  streaming proposal's "deep transclusion is a smell" guideline. */
-const MAX_INCLUDE_DEPTH = 10;
+/** Spec §12.4 permits at most eight nested transclusions. */
+const MAX_INCLUDE_DEPTH = 8;
 
 /**
  * Run pass-1 collection over the source markdown.
@@ -258,6 +258,19 @@ export function processDirectives(md: string, opts: DirectiveOptions): string {
   // `::cite`) are global-replaced inside each line.
   const out: string[] = [];
   for (const line of staged.split("\n")) {
+    const media = /^::(video|audio)\[(.*?)\](?:\{(.*?)\})?\s*$/.exec(line);
+    if (media) {
+      const [, tag, body, attrs = ""] = media;
+      const src = pickAttr(body, "src");
+      const caption = pickAttr(attrs, "caption");
+      const poster = tag === "video" && pickAttr(attrs, "poster");
+      if (src) {
+        const cover = poster ? ` poster="${escapeHtml(poster)}"` : "";
+        const label = caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : "";
+        out.push(`<figure><${tag} controls preload="none" src="${escapeHtml(src)}"${cover}></${tag}>${label}</figure>`);
+        continue;
+      }
+    }
     const figMatch = FIG_LINE.exec(line);
     if (figMatch) {
       out.push(renderLabeledOpener(figMatch[1] as LabeledKind, figMatch[2], labels, labelTable));
@@ -376,11 +389,50 @@ function renderBibliography(
 // ::include resolution
 // ---------------------------------------------------------------------------
 
+// Marked omits link definitions from the token list. Locate each raw block
+// in the normalized source so slicing preserves definitions and whitespace.
+function* markdownBlocks(source: string) {
+  let offset = 0;
+  for (const token of marked.lexer(source)) {
+    const start = source.indexOf(token.raw, offset);
+    if (start < 0) continue;
+    offset = start + token.raw.length;
+    yield { token, start, end: offset };
+  }
+}
+
+function selectSection(source: string, fragment: string): string | null {
+  const wanted = fragment.replace(/^#/, "");
+  if (!wanted) return null;
+  const md = source.replace(/\r\n?/g, "\n");
+  const parser = new marked.Parser();
+  const renderer = new marked.TextRenderer();
+  const used = new Set<string>();
+  let section: { start: number; depth: number } | undefined;
+  for (const { token, start } of markdownBlocks(md)) {
+    if (token.type !== "heading") continue;
+    if (section) {
+      if (token.depth <= section.depth) return md.slice(section.start, start);
+      continue;
+    }
+    const attrs = /\s+\{([^{}]+)\}\s*$/.exec(token.text)?.[1] ?? "";
+    const explicit = /(?:^|\s)#([^\s]+)/.exec(attrs)?.[1] ?? parseId(attrs);
+    const slug = parser.parseInline(token.tokens ?? marked.Lexer.lexInline(token.text), renderer)
+      .toLowerCase().replace(/<[^>]*>|&(?:#\d+|\w+);/g, "")
+      .replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, "").trim().replace(/\s+/g, "-");
+    let id = explicit ?? slug;
+    for (let n = 1; !explicit && used.has(id); n++) id = slug + "-" + n;
+    used.add(id);
+    if (id === wanted) section = { start, depth: token.depth };
+  }
+  return section ? md.slice(section.start) : null;
+}
+
 /**
  * Recursively resolve `::include[target=…]` directives by walking the
  * source line-by-line and substituting the included content inline.
  *
- * Spec-derived rules (`spec/MDX_FORMAT_SPECIFICATION_v2.0.md` §12):
+ * Spec-derived rules (`spec/MDZ_FORMAT_SPECIFICATION_v2.0.md` §12):
  *   - Archive-internal targets (no `://` in the path) inline the
  *     entry's bytes as UTF-8 markdown.
  *   - External (URL) targets — http(s) — REQUIRE `content_hash` to
@@ -394,10 +446,8 @@ function renderBibliography(
  *     visible depth-exceeded marker.
  *   - Missing target: surface a `mdz-include-missing` marker (visible
  *     miss, never silent drop).
- *   - `fragment` attribute: spec-defined for selecting a section.
- *     v0.1 viewer does NOT honor it — the whole target inlines and a
- *     `mdz-include-fragment-unsupported` class is added so a fragment-
- *     aware future viewer can detect the regression.
+ *   - Local fragments include a heading and its subsections up to
+ *     the next heading of equal or shallower depth.
  */
 function resolveIncludes(
   md: string,
@@ -405,9 +455,17 @@ function resolveIncludes(
   depth: number,
   seen: Set<string>,
 ): string {
+  if (!md.includes("::include[")) return md;
+  const source = md.replace(/\r\n?/g, "\n");
+  const code = Array.from(markdownBlocks(source)).filter(({ token }) => token.type === "code");
+  let block = 0;
+  let offset = 0;
   const out: string[] = [];
-  for (const line of md.split("\n")) {
-    const m = INCLUDE_LINE.exec(line);
+  for (const line of source.split("\n")) {
+    while (block < code.length && code[block].end <= offset) block++;
+    const inCode = block < code.length && code[block].start <= offset;
+    offset += line.length + 1;
+    const m = inCode ? null : INCLUDE_LINE.exec(line);
     if (!m) {
       out.push(line);
       continue;
@@ -416,7 +474,7 @@ function resolveIncludes(
     const braceBody = m[2] ?? "";
     // Brace attrs win on conflict — content_hash + fragment usually
     // sit there per the spec example.
-    const target =
+    let target =
       pickAttr(braceBody, "target") ??
       pickAttr(bracketBody, "target") ??
       pickAttr(braceBody, "path") ??
@@ -425,7 +483,7 @@ function resolveIncludes(
       out.push(renderIncludeMiss("missing target", bracketBody));
       continue;
     }
-    const fragment = pickAttr(braceBody, "fragment") ?? pickAttr(bracketBody, "fragment");
+    let fragment = pickAttr(braceBody, "fragment") ?? pickAttr(bracketBody, "fragment");
     const contentHash = pickAttr(braceBody, "content_hash") ?? pickAttr(bracketBody, "content_hash");
 
     // External (URL) includes — viewer cannot do a synchronous fetch
@@ -441,6 +499,11 @@ function resolveIncludes(
       continue;
     }
 
+    const hash = target.indexOf("#");
+    if (hash >= 0) {
+      fragment ??= target.slice(hash);
+      target = target.slice(0, hash);
+    }
     if (depth >= MAX_INCLUDE_DEPTH) {
       out.push(renderIncludeMiss(`include depth ${depth} exceeded MAX_INCLUDE_DEPTH=${MAX_INCLUDE_DEPTH}`, target));
       continue;
@@ -455,16 +518,16 @@ function resolveIncludes(
       continue;
     }
     const decoded = new TextDecoder("utf-8").decode(bytes);
+    const selected = fragment === null ? decoded : selectSection(decoded, fragment);
+    if (selected === null) {
+      out.push(renderIncludeMiss(`fragment "${fragment}" not found in "${target}"`, target));
+      continue;
+    }
     const nestedSeen = new Set(seen).add(target);
-    const inlined = resolveIncludes(decoded, entries, depth + 1, nestedSeen);
-    // Wrap in a Div so downstream CSS / a11y can detect transcluded
-    // content. The fragment-unsupported class signals the v0.1 caveat.
-    const fragClass = fragment ? " mdz-include-fragment-unsupported" : "";
-    // No `data-target` — sanitizer doesn't allow data-* — but aria-label
-    // names the target so screen readers + tooling can identify the
-    // transclusion.
-    out.push(`<div class="mdz-include${fragClass}" aria-label="included from ${escapeHtml(target)}">`);
-    out.push(inlined);
+    const inlined = resolveIncludes(selected, entries, depth + 1, nestedSeen);
+    // Blank lines let marked parse Markdown inside the HTML wrapper.
+    out.push(`<div class="mdz-include" aria-label="included from ${escapeHtml(target)}">`);
+    out.push("", inlined, "");
     out.push(`</div>`);
   }
   return out.join("\n");
@@ -493,7 +556,7 @@ function renderExternalIncludePlaceholder(target: string, contentHash: string): 
  * attributes live in `manifest.custom` per spec).
  */
 function pickAttr(body: string, name: string): string | null {
-  const re = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([\\w./:-]+))`, "i");
+  const re = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([\\w./:#-]+))`, "i");
   const m = re.exec(body);
   if (!m) return null;
   return m[1] ?? m[2] ?? m[3] ?? null;

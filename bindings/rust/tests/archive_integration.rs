@@ -39,7 +39,7 @@ fn zip_with_manifest(manifest: &str) -> Vec<u8> {
 }
 
 const MINIMAL_MANIFEST: &str = r#"{
-  "mdx_version": "2.0.0",
+  "mdz_version": "2.0.0",
   "document": {
     "id": "00000000-0000-0000-0000-000000000001",
     "title": "Test Paper",
@@ -50,6 +50,26 @@ const MINIMAL_MANIFEST: &str = r#"{
     "entry_point": "document.md"
   }
 }"#;
+
+#[test]
+fn open_legacy_version_key() {
+    let manifest = MINIMAL_MANIFEST.replace("mdz_version", "mdx_version");
+    let archive = Archive::open(&zip_with_manifest(&manifest)).unwrap();
+    assert_eq!(archive.manifest().mdz_version, "2.0.0");
+}
+
+#[test]
+fn reject_empty_or_ambiguous_versions() {
+    for manifest in [
+        MINIMAL_MANIFEST.replace("2.0.0", "  "),
+        MINIMAL_MANIFEST.replace(r#""mdz_version""#, r#""mdx_version": "1.1.0", "mdz_version""#),
+    ] {
+        assert!(matches!(
+            Archive::open(&zip_with_manifest(&manifest)),
+            Err(Error::Manifest(_))
+        ));
+    }
+}
 
 #[test]
 fn open_minimal_archive() {
@@ -86,7 +106,7 @@ fn document_content_resolves_default_when_no_locales() {
 #[test]
 fn document_content_picks_preferred_locale() {
     let manifest = r#"{
-      "mdx_version": "2.0.0",
+      "mdz_version": "2.0.0",
       "document": {
         "id": "00000000-0000-0000-0000-000000000002",
         "title": "Multi",
@@ -121,7 +141,7 @@ fn signature_chain_root_must_not_have_prev_signature() {
     // `signatures[0]` is the chain anchor — a `prev_signature` field on it
     // is either corruption or a re-rooting attack. Spec §16.
     let manifest = r#"{
-      "mdx_version": "2.0.0",
+      "mdz_version": "2.0.0",
       "document": {
         "id": "00000000-0000-0000-0000-000000000003",
         "title": "Bad root",
@@ -155,7 +175,7 @@ fn signature_chain_root_must_not_have_prev_signature() {
 #[test]
 fn signature_chain_accepts_single_root_without_prev() {
     let manifest = r#"{
-      "mdx_version": "2.0.0",
+      "mdz_version": "2.0.0",
       "document": {
         "id": "00000000-0000-0000-0000-000000000004",
         "title": "Ok root",
@@ -216,7 +236,7 @@ fn manifest_with_valid_chain(n: usize) -> String {
     }
     format!(
         r#"{{
-          "mdx_version": "2.0.0",
+          "mdz_version": "2.0.0",
           "document": {{
             "id": "00000000-0000-0000-0000-000000000010",
             "title": "Chain",
@@ -300,7 +320,7 @@ fn signature_chain_rejects_graft_attack() {
 #[test]
 fn verify_integrity_rejects_manifest_checksum_mismatch() {
     let manifest = r#"{
-      "mdx_version": "2.0.0",
+      "mdz_version": "2.0.0",
       "document": {
         "id": "00000000-0000-0000-0000-000000000020",
         "title": "Bad checksum",
@@ -336,7 +356,7 @@ fn verify_content_id_accepts_correct_blake3_hash() {
     let expected = hex::encode(blake3::hash(body).as_bytes());
     let manifest = format!(
         r#"{{
-      "mdx_version": "2.0.0",
+      "mdz_version": "2.0.0",
       "document": {{
         "id": "00000000-0000-0000-0000-000000000030",
         "title": "blake3",
@@ -360,7 +380,7 @@ fn verify_content_id_rejects_wrong_blake3_hash() {
     // Same shape as the success test, but with an all-zeros hash
     // that won't match any real content. Verifier MUST reject.
     let manifest = r#"{
-      "mdx_version": "2.0.0",
+      "mdz_version": "2.0.0",
       "document": {
         "id": "00000000-0000-0000-0000-000000000031",
         "title": "blake3 mismatch",
@@ -382,7 +402,7 @@ fn verify_content_id_rejects_wrong_blake3_hash() {
 #[test]
 fn locale_strict_error_when_default_missing_from_available() {
     let manifest = r#"{
-      "mdx_version": "2.0.0",
+      "mdz_version": "2.0.0",
       "document": {
         "id": "00000000-0000-0000-0000-000000000040",
         "title": "Bad locale",
@@ -415,7 +435,7 @@ fn locale_strict_error_when_default_missing_from_available() {
 fn manifest_with_role(role_str: &str, id_suffix: &str) -> String {
     format!(
         r#"{{
-          "mdx_version": "2.0.0",
+          "mdz_version": "2.0.0",
           "document": {{
             "id": "00000000-0000-0000-0000-0000000000{id_suffix}",
             "title": "Role test",
@@ -512,4 +532,30 @@ fn verify_methods_return_feature_disabled_without_flag() {
             other => panic!("expected FeatureDisabled for {}, got {:?}", expected_method, other),
         }
     }
+}
+
+#[test]
+fn security_metadata_survives_archive_open() {
+    let mut manifest: serde_json::Value = serde_json::from_str(MINIMAL_MANIFEST).unwrap();
+    manifest["security"] = serde_json::json!({
+        "permissions": {"allow_scripts": false, "script_sandbox": "strict"},
+        "signatures": [{
+            "role": "author",
+            "signer": {"name": "Alice"},
+            "algorithm": "Ed25519",
+            "signature": "abc",
+            "scope": "manifest-only",
+            "canonicalization": "jcs",
+            "certificate": "example"
+        }]
+    });
+    let archive = Archive::open(&zip_with_manifest(&manifest.to_string())).unwrap();
+    let security = archive.manifest().security.as_ref().unwrap();
+    let permissions = security.permissions.as_ref().unwrap();
+    assert_eq!(permissions["allow_scripts"], false);
+    assert_eq!(permissions["script_sandbox"], "strict");
+    let signature = &security.signatures[0];
+    assert_eq!(signature.scope.as_deref(), Some("manifest-only"));
+    assert_eq!(signature.canonicalization.as_deref(), Some("jcs"));
+    assert_eq!(signature.certificate.as_deref(), Some("example"));
 }

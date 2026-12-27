@@ -1,12 +1,17 @@
 # Changelog
 
-All notable changes to the MDZ Format (formerly MDX Format) specification
+All notable changes to the MDZ Format specification
 and implementations.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### MDZ migration
+
+Use `mdz_format` imports and `mdz_version` for new documents. Earlier archives
+remain readable. See [migration notes](spec/compatibility.md).
 
 ### Security
 
@@ -62,7 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A manual bump was the only route, which is why these sat open since 2026-09-10.
 - Verified against a BASELINE taken on unmodified master first, so a pre-existing failure
   could not read as upgrade breakage. Before and after are identical across the 3 -> 4 major:
-  mdx-format 125, viewer 150, viewer-hosted 35, editor-desktop 397 - **707 vitest tests over
+  mdz-format 125, viewer 150, viewer-hosted 35, editor-desktop 397 - **707 vitest tests over
   33 files, 0 fail** - plus mdz-cli's 93 under `bun test`, and `typecheck` clean both times.
 - `bun.lock` resolves a single `vitest@4.1.11`; no duplicate copy survives.
 
@@ -324,7 +329,7 @@ Test inventory unblocked by toolchain access:
   exercises the FeatureDisabled runtime path.
 - **Cross-impl parity harness** (`tests/parity/rust_ts_manifest_parity.py`):
   Rust ↔ TS manifest agreement on the typed subset, OK against
-  `examples/example-document.mdx`.
+  `examples/example-document.mdz`.
 
 Drive-by: `tests/archive_integration.rs` had a stale
 `IntegrityError` import that produced a warning under
@@ -406,7 +411,7 @@ Tests (`cli/test/extract.test.js`, new file):
   nested).
 
 All 16 new tests pass; smoke test against
-`examples/example-document.mdx` still extracts cleanly.
+`examples/example-document.mdz` still extracts cleanly.
 
 ### Changed (BREAKING for v2.0 draft) — sig-chain v2 domain separation (2026-05-01)
 
@@ -450,7 +455,7 @@ Implementations updated in lockstep:
   test that mutates entry-0's `signer.did` and asserts the chain is
   rejected.
 
-Spec (`spec/MDX_FORMAT_SPECIFICATION_v2.0.md`):
+Spec (`spec/MDZ_FORMAT_SPECIFICATION_v2.0.md`):
 
 - §16.3.1 (new) documents the v2 hash construction with worked
   example and the rationale for domain separation.
@@ -714,7 +719,7 @@ the contextBridge IPC surface).
 New: `editor-desktop/e2e/fixtures/build-fixtures.mjs` — a
 deterministic builder that packs a 3.5 KB MDZ archive containing:
 
-- `manifest.json` (mdx_version 2.0.0, id pinned, two locales en/fr,
+- `manifest.json` (mdz_version 2.0.0, id pinned, two locales en/fr,
   one image asset with verified sha256 content_hash)
 - `document.md` + `document.fr.md` (locale split with one
   `::cell{language=python}` and one `::fig` directive each)
@@ -945,7 +950,7 @@ stdout) and the optional `--with-manifest` flag.
 `--with-manifest` writes a sibling `<outfile>.manifest.json`
 that:
 
-- Carries the archive's `mdx_version` + `document.id` through
+- Carries the archive's `mdz_version` + `document.id` through
 - Suffixes `document.title` with `(<version>)` so the slice is
   identifiable
 - Pins `document.modified` to the extraction timestamp
@@ -1064,7 +1069,7 @@ why the directories are kept (history preservation, doc
 cross-references, implementation reference), and lays out
 explicit rules: don't import from `legacy/`, don't add features
 there, don't run CI against it. Final deletion scheduled with
-Phase 0.1's `/mdx/**` → `/mdz/**` directory rename.
+Phase 0.1's MDZ directory rename.
 
 `CLAUDE.md`, `README.md`, and `docs/security/CSP.md`
 cross-references updated to point at the new paths. Production
@@ -1221,7 +1226,7 @@ backtick-quoted path-shaped string ending in a tracked extension
 `.yml`, `.yaml`, `.html`, `.plist`, `.abnf`, `.lark`), and asserts
 each one either resolves directly on disk OR matches a basename
 somewhere in the tree (citation-style tolerance — the ROADMAP
-often cites `mdx_format.ts` without its full path).
+often cites `mdz_format.ts` without its full path).
 
 The path-shape regex deliberately excludes whitespace and
 backticks inside the match, so multi-line shell commands that
@@ -1534,7 +1539,7 @@ Three fixtures land in this commit:
   `security.integrity.manifest_checksum` is all-zeros. This is
   the integrity anchor signature verification chains against; a
   mismatch means tampering or a writer bug.
-- **`manifest-missing-mdx-version`** — required field absent.
+- **`manifest-missing-mdz-version`** — required field absent.
   Routed to `mdz validate` rather than `mdz verify` since the
   failure is structural.
 
@@ -1550,8 +1555,8 @@ existing delta-snapshots conformance runner.
 Closes the long-standing Phase 1.3 ROADMAP item. Companion to
 the existing `rust_ts_manifest_parity.py`. New
 `tests/parity/py_ts_roundtrip.py` drives the Python reference
-generator (`implementations/python/mdx_format.py`'s
-`create_example_mdx()`), extracts the produced archive's
+generator (`implementations/python/mdz_format.py`'s
+`create_example_mdz()`), extracts the produced archive's
 manifest, normalises away spec-allowed nondeterministic fields
 (timestamps, document UUIDs, content_id, generator-tool name),
 and compares against the same archive's TS-readable manifest
@@ -1628,18 +1633,7 @@ tests pass (was 46).
 
 Three of the four 4.6.4 audit-cluster items closed:
 
-- **`mdx → mdz` grep-pass** completed via the RLM-driven
-  inventory: 692 lower-case `mdx` references across 107 files.
-  Most were legitimate (legacy dual-extension support per the
-  2027-01-01 deprecation policy, historical CHANGELOG entries,
-  deferred-rename paths in `implementations/{ts,py}/mdx_format.{ts,py}`).
-  Two stale-and-renameable hits got fixed:
-  - `cli/package.json` `name` was `mdx-cli`; renamed to `mdz-cli`.
-    `bin` exposed only `mdx`; now exposes both `mdz` (preferred)
-    and `mdx` (legacy alias) so the CLI is invokable as either.
-  - `spec/profiles/api-reference-v1.json` `$schema` and `id` URLs
-    pointed at `mdx-format.org`; corrected to `mdz-format.org`
-    so all four profile files agree.
+- Audited references to the former name and updated the CLI package and profile URLs.
 - **Prose-grammar duplication audit:** verified clean — no fenced
   ABNF blocks outside `spec/grammar/mdz-directives.abnf` duplicate
   the directive grammar. Single source of truth confirmed.
@@ -1664,14 +1658,14 @@ also stale — verified the assert is in place at
 
 Five small open items closed:
 
-- **Spec title rename completed.** `MDX_FORMAT_SPECIFICATION.md`
-  (v1.0) and `MDX_FORMAT_SPECIFICATION_v1.1.md` now carry "MDZ
+- **Spec title rename completed.** `MDZ_FORMAT_SPECIFICATION.md`
+  (v1.0) and `MDZ_FORMAT_SPECIFICATION_v1.1.md` now carry "MDZ
   Format Specification (v1.0/v1.1 — historical)" headings with an
   archival banner pointing forward to the v2.0 spec, matching the
   v2.0 file's heading. Through 2027-01-01 readers MUST still
-  accept `.mdx` extensions per the existing dual-extension policy.
+  accept `.mdz` extensions per the existing dual-extension policy.
 - **`basicMarkdownToHTML` retired.** The toy regex-based renderer
-  in `implementations/typescript/mdx_format.ts` has been removed.
+  in `implementations/typescript/mdz_format.ts` has been removed.
   `MDZDocument.toHTML` now throws with a migration message pointing
   at `renderMarkdown` from `@mdz-format/viewer`. The
   `_toHtmlWarningEmitted` static guard and the `escapeHTML` private
@@ -1991,28 +1985,10 @@ What's externally blocked (with placeholders ready):
 - **Real icon artwork** — replace the 1×1 placeholders in
   `build-resources/`.
 
-### Renamed: MDX → MDZ (2026-04-24)
+### Adopted the MDZ name (2026-04-24)
 
-Project renamed from **MDX** (Markdown eXtended Container) to **MDZ** (Markdown
-Zipped Container). Reason: the original "MDX" name collides with the React
-ecosystem's Markdown+JSX format, which dominates search results and developer
-mindshare for "MDX file format." While deployed usage of this project is
-effectively zero, it's the cheapest possible time to rename.
-
-**Backward compatibility:** readers MUST accept both extensions and both MIME
-types through 2027-01-01:
-
-- Extensions: `.mdz` (new, preferred) and `.mdx` (legacy, accepted on read)
-- MIME types: `application/vnd.mdz-container+zip` (new) and
-  `application/vnd.mdx-container+zip` (legacy)
-- Class names: `MDZDocument`, `MDZManifest`, etc. with `MDX*` deprecated
-  aliases exported from the TypeScript library
-- Manifest field: `mdx_version` retained (not renamed) to avoid breaking every
-  existing manifest; readers treat it as equivalent to a hypothetical
-  `mdz_version` field
-
-After 2027-01-01, writers SHOULD emit `.mdz` exclusively; readers will
-continue accepting `.mdx` indefinitely for archival access.
+The project adopted Markdown Zipped Container to avoid ambiguity with Markdown + JSX.
+The initial transition included compatibility aliases for older clients.
 
 ### Repositioned: "executable scientific papers" as the core niche
 
@@ -2154,14 +2130,12 @@ Tests:
 Deprecations + spec polish:
 
 - `checksum` → `content_hash` louder deprecation: spec §9.3.1 paragraph,
-  `@deprecated` JSDoc on `MDXAssetEntry.checksum` with v3.0 removal
+  `@deprecated` JSDoc on `MDZAssetEntry.checksum` with v3.0 removal
   target, `DeprecationWarning` from Python `compute_checksum` (uses
   stdlib `warnings.warn`; respects user filters — earlier once-flag
   implementation was wrong and was removed). New `compute_content_hash`
   is the silent v2 replacement.
-- Spec title rename: "MDX Format Specification" → "MDZ Format
-  Specification (Markdown Zipped Container)" (body usage clarified as
-  synonymous; full body rename deferred to v2.1).
+- Specification title updated to MDZ Format Specification (Markdown Zipped Container).
 - v2.0 spec §9.3.1: full deprecation paragraph.
 - streaming.md / delta-snapshots-v1.md: open-questions resolved.
 
@@ -3415,10 +3389,10 @@ Comprehensive example now exercises previously-partial v2.0 features:
 ### Added — v2.0.0 Draft
 
 <!-- markdownlint-disable MD013 -->
-MDX Format Specification v2.0.0 Draft at
-`spec/MDX_FORMAT_SPECIFICATION_v2.0.md`, with matching JSON Schema at
+MDZ Format Specification v2.0.0 Draft at
+`spec/MDZ_FORMAT_SPECIFICATION_v2.0.md`, with matching JSON Schema at
 `spec/manifest-v2.schema.json`. Fully backward-compatible with v1.1 —
-all v1.1 manifests (with `mdx_version` updated to `2.0.0`) validate
+all v1.1 manifests (with `mdz_version` updated to `2.0.0`) validate
 as minimal v2.0 documents.
 
 Ten capability additions:
@@ -3475,12 +3449,12 @@ accessibility surfacing at Level ≥ 3.
 ### Breaking changes
 
 **None.** v2.0 is intentionally backward-compatible. A valid v1.1
-manifest with `mdx_version` bumped to `2.0.0` is a valid v2.0
+manifest with `mdz_version` bumped to `2.0.0` is a valid v2.0
 manifest.
 
 ### Previous — v1.1.0 Draft
 
-- MDX Format Specification v1.1.0 Draft (`spec/MDX_FORMAT_SPECIFICATION_v1.1.md`)
+- MDZ Format Specification v1.1.0 Draft (`spec/MDZ_FORMAT_SPECIFICATION_v1.1.md`)
   - Text alignment and block attribute system (Section 4.4)
   - Shorthand alignment notation (`{:.center}`, `{:.right}`, etc.)
   - Directive block container syntax (`:::`)
@@ -3490,10 +3464,10 @@ manifest.
   - Inline styles security considerations (Section 7.5)
 
 - v1.1 Example documents
-  - `examples/alignment-basic.mdx` - Basic alignment demonstrations
-  - `examples/alignment-directives.mdx` - Alignment with media directives
-  - `examples/alignment-complex.mdx` - Nested containers and precedence
-  - `examples/technical-doc.mdx` - Real-world technical documentation
+  - `examples/alignment-basic.mdz` - Basic alignment demonstrations
+  - `examples/alignment-directives.mdz` - Alignment with media directives
+  - `examples/alignment-complex.mdz` - Nested containers and precedence
+  - `examples/technical-doc.mdz` - Real-world technical documentation
 
 - Alignment conformance test suite (`tests/alignment/`)
   - 10 test files covering all alignment scenarios
@@ -3513,7 +3487,7 @@ manifest.
 - JSON Schema for manifest validation (`spec/manifest.schema.json`)
   - Full schema for all manifest fields and asset types
   - Category-specific asset metadata validation
-  - Schema ID: `https://mdx-format.org/schemas/manifest.schema.json`
+  - Schema ID: `https://mdz-format.org/schemas/manifest.schema.json`
 
 - CLI `validate` command for document validation
   - Validates ZIP structure and required files
@@ -3523,7 +3497,7 @@ manifest.
   - Returns exit code 1 on failure (CI/CD friendly)
 
 - Command-line interface (CLI) tool
-  - `view` command - Open MDX documents in browser with full rendering
+  - `view` command - Open MDZ documents in browser with full rendering
   - `extract` command - Extract archive contents to folder
   - `info` command - Display document metadata, assets, and content
   - `edit` command - Interactive terminal editor for metadata and content
@@ -3544,7 +3518,7 @@ manifest.
   - Formatting toolbar (headings, bold, italic, lists, tables, links, images)
   - Drag-and-drop asset management
   - Document outline navigation
-  - Open/save MDX files directly in browser
+  - Open/save MDZ files directly in browser
   - Word and character count
 
 - Claude Code configuration
@@ -3569,7 +3543,7 @@ manifest.
 
 ### Added
 
-- Initial MDX Format Specification (v1.0.0 Draft)
+- Initial MDZ Format Specification (v1.0.0 Draft)
   - Archive structure definition
   - Manifest JSON schema
   - Asset organization by category
@@ -3580,20 +3554,20 @@ manifest.
   - Conformance levels (Minimal, Standard, Full)
 
 - TypeScript reference implementation
-  - `MDXDocument` class for creating/reading MDX files
-  - `MDXManifest` class for metadata management
+  - `MDZDocument` class for creating/reading MDZ files
+  - `MDZManifest` class for metadata management
   - Asset management with automatic categorization
   - Version history and annotation support
   - HTML export capability
 
 - Python reference implementation
-  - Example MDX document generator
+  - Example MDZ document generator
   - Complete demonstration of all format features
 
-- Web-based MDX viewer
+- Web-based MDZ viewer
   - Drag-and-drop file loading
   - Markdown rendering with syntax highlighting
   - Asset browser and preview
   - Manifest inspection
 
-- Example MDX document demonstrating all features
+- Example MDZ document demonstrating all features

@@ -196,7 +196,7 @@ the gap on before claiming feature parity:
    library. MDZ needs its own transformers. Closing this gap = writing many
    transformers or bridging to Pandoc (planned Phase 4).
 5. **Large-scale real-world test corpus** — Quarto has Nature Methods issues
-   worth of test material. MDZ has example-document.mdx. Phase 4 includes
+   worth of test material. MDZ has example-document.mdz. Phase 4 includes
    a 100-paper corpus.
 
 ## Decision rule

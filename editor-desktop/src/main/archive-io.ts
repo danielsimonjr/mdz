@@ -49,14 +49,14 @@ const dec = new TextDecoder("utf-8");
  * map + decoded primary content. Throws on missing path, invalid ZIP,
  * missing manifest, or non-UTF-8 content.
  */
-export async function openArchive(path: string, fs: FsLike): Promise<OpenedArchive> {
+export async function openArchive(path: string, fs: FsLike, videos?: DeferredVideos): Promise<OpenedArchive> {
   if (!(await fs.exists(path))) {
     throw new ArchiveOpenError(`File not found: ${path}`);
   }
   const bytes = await fs.readFile(path);
   let raw: Record<string, Uint8Array>;
   try {
-    raw = unzipSync(bytes);
+    raw = videos ? videos.open(bytes) : unzipSync(bytes);
   } catch (e) {
     throw new ArchiveOpenError(
       `Not a valid ZIP archive (${(e as Error).message})`,
@@ -74,6 +74,9 @@ export async function openArchive(path: string, fs: FsLike): Promise<OpenedArchi
     throw new ArchiveOpenError(
       `manifest.json is not valid JSON: ${(e as Error).message}`,
     );
+  }
+  if ("mdx_version" in manifest && "mdz_version" in manifest) {
+    throw new ArchiveOpenError("Manifest contains conflicting version fields.");
   }
   const entryPoint = readManifestEntryPoint(manifest);
   const contentBytes = entries.get(entryPoint);
@@ -104,7 +107,9 @@ export async function saveArchive(
   const entryPoint = readManifestEntryPoint(payload.manifest);
   const out: Record<string, Uint8Array> = {};
   // manifest.json first — spec §10.2 normative ordering.
-  out["manifest.json"] = enc.encode(JSON.stringify(payload.manifest, null, 2));
+  const { mdx_version, ...manifest } = payload.manifest;
+  manifest.mdz_version ??= mdx_version ?? "2.0.0";
+  out["manifest.json"] = enc.encode(JSON.stringify(manifest, null, 2));
   out[entryPoint] = enc.encode(payload.content);
   for (const [assetPath, bytes] of payload.assets ?? []) {
     if (assetPath === "manifest.json" || assetPath === entryPoint) {
@@ -175,5 +180,29 @@ export class MemoryFs implements FsLike {
   /** Test-only: prepopulate. */
   seed(path: string, bytes: Uint8Array): void {
     this.#files.set(path, bytes);
+  }
+}
+
+/** Keep the original compressed ZIP in main, never in the renderer. */
+export class DeferredVideos {
+  readonly sizes = new Map<string, number>();
+  #source?: Uint8Array;
+
+  open(source: Uint8Array) {
+    this.sizes.clear();
+    const entries = unzipSync(source, { filter: ({name, originalSize}) => {
+      if (!/^assets\/.+\.(mp4|webm)$/i.test(name)) return true;
+      this.sizes.set(name, originalSize);
+      return false;
+    }});
+    this.#source = this.sizes.size ? source : undefined;
+    return entries;
+  }
+
+  read(path: string): Uint8Array {
+    if (!this.#source || !this.sizes.has(path)) throw new ArchiveOpenError("Unknown video.");
+    const data = unzipSync(this.#source, { filter: entry => entry.name === path })[path];
+    if (!data || data.length !== this.sizes.get(path)) throw new ArchiveOpenError("Invalid video.");
+    return data;
   }
 }

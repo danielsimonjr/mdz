@@ -152,18 +152,18 @@ jobs:
           python-version: '3.11'
 
       - name: Syntax check
-        run: python -m py_compile implementations/python/mdx_format.py
+        run: python -m py_compile implementations/python/mdz_format.py
 
       - name: Run example generator
         run: |
           cd implementations/python
-          python mdx_format.py
+          python mdz_format.py
 
       - name: Verify output
         run: |
           cd implementations/python
-          test -f example-document.mdx
-          unzip -t example-document.mdx
+          test -f example-document.mdz
+          unzip -t example-document.mdz
 
       - name: Test deprecation contract
         run: python tests/python/test_deprecation.py
@@ -174,15 +174,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Verify example MDX structure
+      - name: Verify example MDZ structure
         run: |
           cd examples
-          for mdx in *.mdx; do
-            echo "Validating $mdx..."
-            unzip -t "$mdx"
-            unzip -p "$mdx" manifest.json | python -m json.tool > /dev/null
-            unzip -p "$mdx" document.md > /dev/null
-            echo "$mdx is valid"
+          for mdz in *.mdz; do
+            echo "Validating $mdz..."
+            unzip -t "$mdz"
+            unzip -p "$mdz" manifest.json | python -m json.tool > /dev/null
+            unzip -p "$mdz" document.md > /dev/null
+            echo "$mdz is valid"
           done
 
   validate-v11-examples:
@@ -204,17 +204,17 @@ jobs:
       - name: Verify v1.1 examples
         run: |
           cd examples
-          for mdx in alignment-*.mdx technical-doc.mdx; do
-            if [ -f "$mdx" ]; then
-              echo "Validating v1.1 example: $mdx..."
-              unzip -t "$mdx"
+          for mdz in alignment-*.mdz technical-doc.mdz; do
+            if [ -f "$mdz" ]; then
+              echo "Validating v1.1 example: $mdz..."
+              unzip -t "$mdz"
               # Check for v1.1 manifest version
-              version=$(unzip -p "$mdx" manifest.json | python -c "import sys,json; print(json.load(sys.stdin).get('mdx_version', '1.0.0'))")
-              echo "  MDX Version: $version"
+              version=$(unzip -p "$mdz" manifest.json | python -c "import sys,json; print(json.load(sys.stdin).get('mdz_version', '1.0.0'))")
+              echo "  MDZ Version: $version"
               # Verify has alignment extensions
-              extensions=$(unzip -p "$mdx" manifest.json | python -c "import sys,json; exts=json.load(sys.stdin).get('content',{}).get('extensions',[]); print(','.join(exts))")
+              extensions=$(unzip -p "$mdz" manifest.json | python -c "import sys,json; exts=json.load(sys.stdin).get('content',{}).get('extensions',[]); print(','.join(exts))")
               echo "  Extensions: $extensions"
-              echo "$mdx is valid"
+              echo "$mdz is valid"
             fi
           done
 
@@ -258,7 +258,7 @@ jobs:
 
       - name: Validate comprehensive v2.0 manifest against v2.0 schema
         run: |
-          unzip -p examples/v2/comprehensive.mdx manifest.json > /tmp/v2_manifest.json
+          unzip -p examples/v2/comprehensive.mdz manifest.json > /tmp/v2_manifest.json
           ajv validate -s spec/manifest-v2.schema.json -d /tmp/v2_manifest.json --spec=draft2020 -c ajv-formats
 
       - name: Validate v2.0 reference profile JSONs parse
@@ -286,7 +286,7 @@ jobs:
 
       - name: Verify archive ordering (§10.2)
         run: |
-          first=$(unzip -l examples/v2/comprehensive.mdx | awk 'NR==4 {print $4}')
+          first=$(unzip -l examples/v2/comprehensive.mdz | awk 'NR==4 {print $4}')
           if [ "$first" != "manifest.json" ]; then
             echo "ERROR: First entry is '$first', expected 'manifest.json' per §10.2"
             exit 1
@@ -322,16 +322,16 @@ jobs:
         run: |
           cd cli
           # Test info command
-          bun run src/index.ts info ../examples/example-document.mdx
+          bun run src/index.ts info ../examples/example-document.mdz
           # Test validate command
-          bun run src/index.ts validate ../examples/example-document.mdx
+          bun run src/index.ts validate ../examples/example-document.mdz
           # Test extract command
-          bun run src/index.ts extract ../examples/example-document.mdx -f
+          bun run src/index.ts extract ../examples/example-document.mdz -f
           # Verify extracted files
           test -f example-document-extracted/manifest.json
           test -f example-document-extracted/document.md
 
-      - name: Test CLI accepts both .mdz and .mdx (backward-compat)
+      - name: Test CLI accepts canonical and legacy archives
         run: python tests/cli/test_cli_dual_extension.py
 
       - name: Py↔TS cross-impl parity (Phase 1.3)
@@ -386,10 +386,10 @@ jobs:
       - name: Install workspace deps
         run: bun install
 
-      - name: Run viewer sanitizer XSS tests
+      - name: Test viewer, sanitizer, media loading and directives
         run: |
           cd packages/mdz-viewer
-          npx vitest run src/render.test.ts
+          npx vitest run
 
       - name: Type-check viewer package
         run: |
@@ -440,14 +440,19 @@ jobs:
         # break CI so it can't slip into a release.
         run: |
           cd examples
-          unzip -p example-document.mdx manifest.json > manifest.json
+          unzip -p example-document.mdz manifest.json > manifest.json
           ajv validate -s ../spec/manifest.schema.json -d manifest.json --spec=draft2020 -c ajv-formats
 
       - name: Validate example manifest against v2.0 schema (backward compat)
         run: |
           cd examples
-          unzip -p example-document.mdx manifest.json > manifest.json
+          unzip -p example-document.mdz manifest.json > manifest.json
           ajv validate -s ../spec/manifest-v2.schema.json -d manifest.json --spec=draft2020 -c ajv-formats
+
+      - name: Check profiles, specification code samples and example archives
+        run: |
+          python -m pip install jsonschema
+          python tests/v2.0/test_spec_examples.py
 
       - name: Run schema negative-rejection tests
         # These assert that invalid manifests are REJECTED. Without
@@ -496,7 +501,9 @@ jobs:
 
       - name: Cross-impl parity harness (Rust parses TS-written archive)
         run: |
-          python tests/parity/rust_ts_manifest_parity.py examples/example-document.mdx
+          for archive in examples/*.mdz examples/v2/*.mdz; do
+            python tests/parity/rust_ts_manifest_parity.py "$archive"
+          done
 
   validate-pandoc-filter:
     name: Validate Pandoc Lua Filter (Phase 4.2)
@@ -654,6 +661,37 @@ jobs:
 
       - name: --help runs
         run: python tools/corpus-fetcher/fetch_arxiv.py --help
+
+  accessibility-and-transfers:
+    name: Check browser accessibility and offline transfers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.2'
+      - name: Install pinned test dependencies
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          npm ci --prefix tests/accessibility --ignore-scripts
+      - name: Test viewer rendering with axe and Pa11y
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          npm run test:a11y-real
+      - name: Test Zotero, Overleaf, arXiv and corpus conversion
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y pandoc
+          node integrations/zotero/translator.test.cjs
+          python -m unittest integrations.overleaf.test_project integrations.arxiv.test_submission
+          python tools/corpus-fetcher/test_corpus.py
 
   markdown-lint:
     name: Lint Markdown

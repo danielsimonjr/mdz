@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-MDX v1.1 Example Document Creator
+MDZ v1.1 Example Document Creator
 =================================
 
 Creates example documents demonstrating v1.1 alignment and attribute features.
@@ -30,9 +30,9 @@ def compute_checksum(data: bytes) -> str:
     return f"sha256:{hashlib.sha256(data).hexdigest()}"
 
 
-def create_mdx(output_path: Path, manifest: dict, content: str,
+def create_mdz(output_path: Path, manifest: dict, content: str,
                assets: Dict[str, bytes] = None, styles: Dict[str, bytes] = None):
-    """Create an MDX file from components."""
+    """Create an MDZ file from components."""
     with zipfile.ZipFile(output_path, 'w', zipfile.ZIP_DEFLATED) as zf:
         zf.writestr('manifest.json', json.dumps(manifest, indent=2))
         zf.writestr('document.md', content)
@@ -46,11 +46,11 @@ def create_mdx(output_path: Path, manifest: dict, content: str,
 
 
 def create_alignment_basic():
-    """Create alignment-basic.mdx with simple alignment examples."""
+    """Create alignment-basic.mdz with simple alignment examples."""
 
     content = '''# Alignment Basics
 
-This document demonstrates the basic alignment features introduced in MDX v1.1.
+This document demonstrates the basic alignment features introduced in MDZ v1.1.
 
 ## Default Alignment
 
@@ -130,19 +130,19 @@ This uses `.align-right` verbose syntax.
 
 ---
 
-*Document Version: 1.0.0 — MDX Format Specification v1.1*
+*Document Version: 1.0.0 — MDZ Format Specification v1.1*
 '''
 
     timestamp = iso_timestamp()
     doc_id = generate_uuid()
 
     manifest = {
-        "mdx_version": "1.1.0",
+        "mdz_version": "1.1.0",
         "document": {
             "id": doc_id,
             "title": "Alignment Basics",
-            "description": "Demonstrates basic alignment features in MDX v1.1",
-            "authors": [{"name": "MDX Working Group", "role": "author"}],
+            "description": "Demonstrates basic alignment features in MDZ v1.1",
+            "authors": [{"name": "MDZ Working Group", "role": "author"}],
             "created": timestamp,
             "modified": timestamp,
             "version": "1.0.0",
@@ -170,12 +170,12 @@ This uses `.align-right` verbose syntax.
         }
     }
 
-    output_path = Path(__file__).parent.parent.parent / 'examples' / 'alignment-basic.mdx'
-    create_mdx(output_path, manifest, content)
+    output_path = Path(__file__).parent.parent.parent / 'examples' / 'alignment-basic.mdz'
+    create_mdz(output_path, manifest, content)
 
 
 def create_alignment_directives():
-    """Create alignment-directives.mdx with alignment + media directives."""
+    """Create alignment-directives.mdz with alignment + media directives."""
 
     # Create sample assets
     video_placeholder_svg = '''<?xml version="1.0" encoding="UTF-8"?>
@@ -235,7 +235,7 @@ Q4,189000,17'''
     assets['assets/data/sales.csv'] = csv_data.encode('utf-8')
 
     gltf_data = json.dumps({
-        "asset": {"version": "2.0", "generator": "MDX Example"},
+        "asset": {"version": "2.0", "generator": "MDZ Example"},
         "scene": 0,
         "scenes": [{"name": "Scene", "nodes": [0]}],
         "nodes": [{"name": "Object", "mesh": 0}],
@@ -248,7 +248,7 @@ Q4,189000,17'''
 
     content = '''# Alignment with Directives
 
-This document demonstrates how alignment attributes integrate with MDX media directives.
+This document demonstrates how alignment attributes integrate with MDZ media directives.
 
 ## Centered Image
 
@@ -325,19 +325,19 @@ Back to center alignment from the container.
 
 ---
 
-*MDX Format Specification v1.1 — Alignment with Directives Example*
+*MDZ Format Specification v1.1 — Alignment with Directives Example*
 '''
 
     timestamp = iso_timestamp()
     doc_id = generate_uuid()
 
     manifest = {
-        "mdx_version": "1.1.0",
+        "mdz_version": "1.1.0",
         "document": {
             "id": doc_id,
             "title": "Alignment with Directives",
-            "description": "Demonstrates alignment integration with MDX media directives",
-            "authors": [{"name": "MDX Working Group", "role": "author"}],
+            "description": "Demonstrates alignment integration with MDZ media directives",
+            "authors": [{"name": "MDZ Working Group", "role": "author"}],
             "created": timestamp,
             "modified": timestamp,
             "version": "1.0.0",
@@ -411,12 +411,12 @@ Back to center alignment from the container.
         }
     }
 
-    output_path = Path(__file__).parent.parent.parent / 'examples' / 'alignment-directives.mdx'
-    create_mdx(output_path, manifest, content, assets)
+    output_path = Path(__file__).parent.parent.parent / 'examples' / 'alignment-directives.mdz'
+    create_mdz(output_path, manifest, content, assets)
 
 
 def create_alignment_complex():
-    """Create alignment-complex.mdx with nested containers and precedence examples."""
+    """Create alignment-complex.mdz with nested containers and precedence examples."""
 
     content = '''# Complex Alignment Patterns
 
@@ -601,19 +601,19 @@ This should be treated as regular text, not an attribute block.
 
 ---
 
-*MDX Format Specification v1.1 — Complex Alignment Patterns*
+*MDZ Format Specification v1.1 — Complex Alignment Patterns*
 '''
 
     timestamp = iso_timestamp()
     doc_id = generate_uuid()
 
     manifest = {
-        "mdx_version": "1.1.0",
+        "mdz_version": "1.1.0",
         "document": {
             "id": doc_id,
             "title": "Complex Alignment Patterns",
             "description": "Advanced alignment examples with nesting and precedence",
-            "authors": [{"name": "MDX Working Group", "role": "author"}],
+            "authors": [{"name": "MDZ Working Group", "role": "author"}],
             "created": timestamp,
             "modified": timestamp,
             "version": "1.0.0",
@@ -641,12 +641,12 @@ This should be treated as regular text, not an attribute block.
         }
     }
 
-    output_path = Path(__file__).parent.parent.parent / 'examples' / 'alignment-complex.mdx'
-    create_mdx(output_path, manifest, content)
+    output_path = Path(__file__).parent.parent.parent / 'examples' / 'alignment-complex.mdz'
+    create_mdz(output_path, manifest, content)
 
 
 def create_technical_doc():
-    """Create technical-doc.mdx as a realistic technical document with alignment."""
+    """Create technical-doc.mdz as a realistic technical document with alignment."""
 
     # Create assets
     arch_diagram_svg = '''<?xml version="1.0" encoding="UTF-8"?>
@@ -672,7 +672,7 @@ def create_technical_doc():
 
   <rect x="300" y="270" width="200" height="80" rx="8" fill="#d1fae5" stroke="#10b981" stroke-width="2"/>
   <text x="400" y="300" text-anchor="middle" font-family="system-ui" font-size="12" font-weight="bold" fill="#065f46">Document Service</text>
-  <text x="400" y="325" text-anchor="middle" font-family="monospace" font-size="10" fill="#10b981">MDX Processing</text>
+  <text x="400" y="325" text-anchor="middle" font-family="monospace" font-size="10" fill="#10b981">MDZ Processing</text>
 
   <rect x="550" y="270" width="200" height="80" rx="8" fill="#d1fae5" stroke="#10b981" stroke-width="2"/>
   <text x="650" y="300" text-anchor="middle" font-family="system-ui" font-size="12" font-weight="bold" fill="#065f46">Storage Service</text>
@@ -780,7 +780,7 @@ th { background: #f8fafc; font-weight: 600; }
 '''
     styles = {'styles/theme.css': theme_css.encode('utf-8')}
 
-    content = '''# MDX Document Management System
+    content = '''# MDZ Document Management System
 
 {:.center}
 ## Technical Documentation
@@ -793,7 +793,7 @@ th { background: #f8fafc; font-weight: 600; }
 ## Introduction
 
 {:.justify}
-This technical documentation covers the MDX Document Management System (DMS), a scalable platform for creating, storing, and managing MDX format documents. The system provides a RESTful API for document operations, real-time collaboration features, and comprehensive search capabilities.
+This technical documentation covers the MDZ Document Management System (DMS), a scalable platform for creating, storing, and managing MDZ format documents. The system provides a RESTful API for document operations, real-time collaboration features, and comprehensive search capabilities.
 
 ## System Architecture
 
@@ -822,7 +822,7 @@ The system follows a microservices architecture with three primary service layer
 
 ### Workflow Stages
 
-1. **Upload**: Client submits MDX file via multipart form upload
+1. **Upload**: Client submits MDZ file via multipart form upload
 2. **Validate**: System validates ZIP structure and manifest.json
 3. **Process**: Assets are extracted, indexed, and thumbnails generated
 4. **Store**: Document and metadata persisted to storage layer
@@ -863,7 +863,7 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 curl -X POST https://api.example.com/api/documents \\
   -H "Authorization: Bearer $TOKEN" \\
   -H "Content-Type: multipart/form-data" \\
-  -F "file=@document.mdx"
+  -F "file=@document.mdz"
 ```
 
 Response:
@@ -931,7 +931,7 @@ All errors follow a consistent JSON structure:
 version: '3.8'
 services:
   api:
-    image: mdx-dms:latest
+    image: mdz-dms:latest
     ports:
       - "3000:3000"
     environment:
@@ -953,8 +953,8 @@ services:
 For production deployments, use the Helm chart provided in the `/deploy/helm` directory. The chart supports horizontal pod autoscaling, ingress configuration, and secrets management via external-secrets-operator.
 
 ```bash
-helm install mdx-dms ./deploy/helm \\
-  --namespace mdx \\
+helm install mdz-dms ./deploy/helm \\
+  --namespace mdz \\
   --values production-values.yaml
 ```
 
@@ -967,10 +967,10 @@ helm install mdx-dms ./deploy/helm \\
 For technical support, contact: **support@example.com**
 
 {:.center}
-Documentation: **https://docs.example.com/mdx-dms**
+Documentation: **https://docs.example.com/mdz-dms**
 
 {:.center}
-GitHub: **https://github.com/example/mdx-dms**
+GitHub: **https://github.com/example/mdz-dms**
 
 {:.right}
 *Last updated: 2026-01-15*
@@ -980,12 +980,12 @@ GitHub: **https://github.com/example/mdx-dms**
     doc_id = generate_uuid()
 
     manifest = {
-        "mdx_version": "1.1.0",
+        "mdz_version": "1.1.0",
         "document": {
             "id": doc_id,
-            "title": "MDX Document Management System - Technical Documentation",
+            "title": "MDZ Document Management System - Technical Documentation",
             "subtitle": "API Reference and Architecture Guide",
-            "description": "Complete technical documentation for the MDX DMS platform",
+            "description": "Complete technical documentation for the MDZ DMS platform",
             "authors": [
                 {"name": "Engineering Team", "email": "engineering@example.com", "role": "author"},
                 {"name": "Technical Writer", "role": "editor"}
@@ -994,7 +994,7 @@ GitHub: **https://github.com/example/mdx-dms**
             "modified": timestamp,
             "version": "2.1.0",
             "language": "en-US",
-            "keywords": ["api", "documentation", "technical", "mdx", "architecture"]
+            "keywords": ["api", "documentation", "technical", "mdz", "architecture"]
         },
         "content": {
             "entry_point": "document.md",
@@ -1050,8 +1050,8 @@ GitHub: **https://github.com/example/mdx-dms**
         }
     }
 
-    output_path = Path(__file__).parent.parent.parent / 'examples' / 'technical-doc.mdx'
-    create_mdx(output_path, manifest, content, assets, styles)
+    output_path = Path(__file__).parent.parent.parent / 'examples' / 'technical-doc.mdz'
+    create_mdz(output_path, manifest, content, assets, styles)
 
 
 def create_test_files():
@@ -1183,7 +1183,7 @@ All content uses default formatting.
     # Create README for tests
     readme = '''# Alignment Conformance Tests
 
-This directory contains test files for MDX v1.1 alignment feature conformance.
+This directory contains test files for MDZ v1.1 alignment feature conformance.
 
 ## Test Files
 
@@ -1193,7 +1193,7 @@ This directory contains test files for MDX v1.1 alignment feature conformance.
 | `02-headings.md` | Alignment applied to headings |
 | `03-lists.md` | Alignment applied to lists |
 | `04-blockquotes.md` | Alignment applied to blockquotes |
-| `05-directives.md` | Alignment with MDX directives |
+| `05-directives.md` | Alignment with MDZ directives |
 | `06-containers.md` | Directive block containers |
 | `07-precedence.md` | Attribute precedence rules |
 | `08-combined-attributes.md` | Multiple attributes combined |
@@ -1202,8 +1202,8 @@ This directory contains test files for MDX v1.1 alignment feature conformance.
 
 ## Running Tests
 
-These files are raw Markdown content for testing parsers. To create MDX
-documents from them, wrap each in a valid MDX archive with appropriate
+These files are raw Markdown content for testing parsers. To create MDZ
+documents from them, wrap each in a valid MDZ archive with appropriate
 manifest.json.
 
 ## Expected Behavior
@@ -1223,7 +1223,7 @@ Conforming renderers should:
 
 def main():
     """Create all v1.1 example documents and test files."""
-    print("Creating MDX v1.1 example documents...\n")
+    print("Creating MDZ v1.1 example documents...\n")
 
     create_alignment_basic()
     create_alignment_directives()

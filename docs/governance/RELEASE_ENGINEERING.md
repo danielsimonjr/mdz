@@ -45,9 +45,7 @@ How the MDZ project ships: versioning, tagging, publishing, errata.
   major going forward.
 - Writers SHOULD default to the current spec version but allow opt-in
   emitting older versions for compatibility with old readers.
-- The MDX → MDZ rename sunset is **2027-01-01** per
-  `CHANGELOG.md` — readers stop accepting `.mdx` / `application/vnd.mdx-container+zip`
-  after that. Writers stopped producing them on 2026-04-24.
+- Preserve read compatibility with earlier archives as described in [the migration policy](../../spec/compatibility.md).
 
 ## Release workflow
 

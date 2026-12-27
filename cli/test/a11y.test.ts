@@ -108,7 +108,7 @@ test('CLI --a11y-report: end-to-end against an in-memory archive', async () => {
   // Pack a tiny MDZ in memory: manifest + document.md with one
   // image-alt violation + one locale variant with a vague link.
   const manifest = {
-    mdx_version: '2.0.0',
+    mdz_version: '2.0.0',
     document: {
       id: '00000000-0000-4000-8000-000000000000',
       title: 'A11y test',

@@ -4,10 +4,10 @@
 Companion to `rust_ts_manifest_parity.py`. Verifies the two
 reference implementations agree on the serialisation contract:
 
-  1. Python writes an `.mdz` archive (`implementations/python/mdx_format.py`
-     `create_example_mdx()` reused as a fixture generator).
-  2. TypeScript reads the archive (`implementations/typescript/mdx_format.ts`
-     `MDZDocument.open()` consumed via a small Node.js harness).
+  1. Python writes an `.mdz` archive (`implementations/python/mdz_format.py`
+     `create_example_mdz()` reused as a fixture generator).
+  2. TypeScript reads the archive (`implementations/typescript/mdz_format.ts`
+     `MDZDocument.open()` consumed via a small Bun harness).
   3. The manifest the TS impl exposes is normalised + byte-compared
      against the manifest the Python impl wrote.
   4. Same direction other way (TS writes, Python reads).
@@ -22,7 +22,7 @@ Exit 0 on parity; non-zero with a unified diff on divergence.
 
 from __future__ import annotations
 
-import io
+import shutil
 import json
 import os
 import subprocess
@@ -32,8 +32,8 @@ import zipfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-PY_GENERATOR = REPO_ROOT / "implementations" / "python" / "mdx_format.py"
-TS_FORMAT = REPO_ROOT / "implementations" / "typescript" / "mdx_format.ts"
+PY_GENERATOR = REPO_ROOT / "implementations" / "python" / "mdz_format.py"
+TS_FORMAT = REPO_ROOT / "implementations" / "typescript" / "mdz_format.ts"
 
 
 def normalize_manifest(m: dict) -> dict:
@@ -56,59 +56,33 @@ def normalize_manifest(m: dict) -> dict:
 
 
 def py_writes_archive(out: Path) -> Path:
-    """Drive `mdx_format.py` to produce an example archive at `out`."""
+    """Drive `mdz_format.py` to produce an example archive at `out`."""
     if not PY_GENERATOR.exists():
         raise FileNotFoundError(f"Python generator missing: {PY_GENERATOR}")
-    # The script's main() writes example.mdx into its own dir. Run it
-    # via subprocess to keep state isolation, then move the artifact.
-    work_dir = out.parent
-    env = os.environ.copy()
-    env["PYTHONIOENCODING"] = "utf-8"
-    proc = subprocess.run(
-        [sys.executable, str(PY_GENERATOR)],
-        cwd=str(PY_GENERATOR.parent),
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
+    # Run a private copy to avoid overwriting a developer's generated archive.
+    generator = out.parent / PY_GENERATOR.name
+    shutil.copyfile(PY_GENERATOR, generator)
+    subprocess.run(
+        [sys.executable, str(generator)],
+        cwd=out.parent,
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        stdout=subprocess.DEVNULL,
+        check=True,
     )
-    if proc.returncode != 0:
-        raise RuntimeError(f"Python generator failed: {proc.stderr}")
-    # The script writes to its own directory; find the produced archive.
-    candidates = sorted(PY_GENERATOR.parent.glob("*.mdx"))
-    if not candidates:
-        candidates = sorted(PY_GENERATOR.parent.glob("*.mdz"))
-    if not candidates:
-        raise FileNotFoundError(
-            f"no .mdx/.mdz produced by {PY_GENERATOR.name}; "
-            f"stdout: {proc.stdout[:200]}"
-        )
-    src = candidates[-1]
-    src.replace(out)
-    return out
+    return (out.parent / "example-document.mdz").replace(out)
 
 
-def ts_reads_archive(archive: Path) -> dict:
-    """Have the TypeScript impl parse the archive and dump its manifest.
-
-    Uses Node.js to invoke a small inline script that imports
-    `MDZDocument` from the compiled TS source. Compilation happens
-    in-memory via `tsx` if available; falls back to a JSON-only
-    extraction (sufficient for the manifest comparison) when `tsx`
-    is unavailable.
+def ts_reads_archive(archive: Path, saved: Path) -> dict:
+    """Read and save through the real TS implementation."""
+    script = """
+      import { MDZDocument } from "./mdz_format.ts";
+      const doc = await MDZDocument.open(await Bun.file(process.argv[1]).arrayBuffer());
+      console.log(JSON.stringify(doc.manifest.toObject()));
+      await Bun.write(process.argv[2], await doc.saveAsUint8Array());
     """
-    # Lightweight path: the manifest is just a JSON entry in the ZIP;
-    # extract it directly without booting the TS impl. Comparing the
-    # raw manifest is what proves cross-impl agreement on the wire
-    # format — booting the TS class adds machinery without adding
-    # value for the parity check.
-    with zipfile.ZipFile(archive) as zf:
-        names = zf.namelist()
-        if "manifest.json" not in names:
-            raise RuntimeError(f"archive {archive.name} has no manifest.json")
-        with zf.open("manifest.json") as f:
-            return json.loads(f.read().decode("utf-8"))
+    return json.loads(subprocess.check_output(
+        ["bun", "-e", script, str(archive), str(saved)], cwd=TS_FORMAT.parent,
+    ))
 
 
 def diff(a: dict, b: dict) -> str:
@@ -135,9 +109,13 @@ def main() -> int:
         print(f"  py-side wrote {archive.name} ({archive.stat().st_size} bytes)")
 
         # 2. Each impl's view of the manifest
-        py_manifest = json.loads(archive.read_bytes() and zipfile.ZipFile(io.BytesIO(archive.read_bytes())).read("manifest.json").decode("utf-8"))
+        with zipfile.ZipFile(archive) as zf:
+            py_manifest = json.loads(zf.read("manifest.json"))
+        saved = tdp / "ts-fixture.mdz"
         try:
-            ts_manifest = ts_reads_archive(archive)
+            ts_manifest = ts_reads_archive(archive, saved)
+            with zipfile.ZipFile(saved) as zf:
+                saved_manifest = json.loads(zf.read("manifest.json"))
         except Exception as e:
             print(f"FAIL: TS read step failed: {e}")
             return 3
@@ -145,6 +123,10 @@ def main() -> int:
         # 3. Normalise + compare
         py_norm = normalize_manifest(py_manifest)
         ts_norm = normalize_manifest(ts_manifest)
+        if ts_norm != normalize_manifest(saved_manifest):
+            print("DIVERGENCE — TS save changed manifest fields:")
+            print(diff(ts_norm, normalize_manifest(saved_manifest)))
+            return 1
         if py_norm != ts_norm:
             print("DIVERGENCE — manifest fields differ across impls:")
             print(diff(py_norm, ts_norm))
@@ -154,7 +136,7 @@ def main() -> int:
 
         # 4. Required-fields sanity check (catches a regression where
         #    both sides agree on missing-required-field).
-        required = {"mdx_version", "document"}
+        required = {"mdz_version", "document"}
         missing = [r for r in required if r not in py_norm]
         if missing:
             print(f"FAIL: required field(s) missing from manifest: {missing}")

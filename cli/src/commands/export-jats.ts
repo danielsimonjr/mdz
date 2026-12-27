@@ -37,6 +37,7 @@
 
 
 import fs from 'fs';
+import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import AdmZip from 'adm-zip';
 import chalk from 'chalk';
@@ -59,7 +60,7 @@ async function exportJats(inputPath, options) {
             spinner.fail(chalk.red('Not a valid MDZ archive (missing manifest.json)'));
             process.exit(1);
         }
-        const manifest = JSON.parse(manifestEntry.getData().toString('utf8'));
+        const manifest = canonicalManifest(JSON.parse(manifestEntry.getData().toString('utf8')));
 
         const entryPoint = (manifest.content && manifest.content.entry_point) || 'document.md';
         const contentEntry = entries.find((e) => e.entryName === entryPoint);

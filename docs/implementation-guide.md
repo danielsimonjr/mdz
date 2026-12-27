@@ -1,6 +1,6 @@
-# MDX Implementation Guide
+# MDZ Implementation Guide
 
-This guide walks you through building an MDX reader/writer in any programming language.
+This guide walks you through building an MDZ reader/writer in any programming language.
 
 ## Prerequisites
 
@@ -9,16 +9,16 @@ You'll need:
 - A JSON parser
 - A Markdown parser (for rendering; optional for extraction-only tools)
 
-## Part 1: Reading MDX Files
+## Part 1: Reading MDZ Files
 
 ### Step 1: Open the Archive
 
-MDX files are standard ZIP archives. Open them with your language's ZIP library.
+MDZ files are standard ZIP archives. Open them with your language's ZIP library.
 
 ```python
 # Python
 import zipfile
-with zipfile.ZipFile('document.mdx', 'r') as mdx:
+with zipfile.ZipFile('document.mdz', 'r') as mdz:
     # ...
 ```
 
@@ -31,7 +31,7 @@ const zip = await JSZip.loadAsync(arrayBuffer);
 ```go
 // Go
 import "archive/zip"
-reader, err := zip.OpenReader("document.mdx")
+reader, err := zip.OpenReader("document.mdz")
 ```
 
 ### Step 2: Read the Manifest
@@ -39,14 +39,14 @@ reader, err := zip.OpenReader("document.mdx")
 The manifest is always at the archive root as `manifest.json`.
 
 ```python
-manifest_data = mdx.read('manifest.json')
+manifest_data = mdz.read('manifest.json')
 manifest = json.loads(manifest_data)
 ```
 
 **Required manifest fields:**
 ```json
 {
-  "mdx_version": "1.0.0",
+  "mdz_version": "1.0.0",
   "document": {
     "id": "uuid-here",
     "title": "Document Title",
@@ -60,7 +60,7 @@ manifest = json.loads(manifest_data)
 ```
 
 **Validation rules:**
-- `mdx_version` MUST be present and follow semver (e.g., "1.0.0")
+- `mdz_version` MUST be present and follow semver (e.g., "1.0.0")
 - `document.id` MUST be a valid UUID (RFC 4122)
 - `document.title` MUST be a non-empty string
 - Timestamps MUST be ISO 8601 format with UTC timezone (Z suffix)
@@ -70,7 +70,7 @@ manifest = json.loads(manifest_data)
 
 ```python
 entry_point = manifest.get('content', {}).get('entry_point', 'document.md')
-content = mdx.read(entry_point).decode('utf-8')
+content = mdz.read(entry_point).decode('utf-8')
 ```
 
 ### Step 4: Resolve Asset References
@@ -93,7 +93,7 @@ Your reader should:
 
 ### Step 5: Handle Extended Directives (Optional)
 
-MDX extends CommonMark with custom directives:
+MDZ extends CommonMark with custom directives:
 
 | Directive | Purpose | Example |
 |-----------|---------|---------|
@@ -107,7 +107,7 @@ Basic viewers can ignore these and show the bracketed text as a placeholder.
 
 ---
 
-## Part 2: Writing MDX Files
+## Part 2: Writing MDZ Files
 
 ### Step 1: Generate Document Metadata
 
@@ -123,7 +123,7 @@ timestamp = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 ```python
 manifest = {
-    "mdx_version": "1.0.0",
+    "mdz_version": "1.0.0",
     "document": {
         "id": doc_id,
         "title": "My Document",
@@ -184,16 +184,16 @@ manifest["assets"]["images"].append(image_asset)
 ```python
 import zipfile
 
-with zipfile.ZipFile('output.mdx', 'w', zipfile.ZIP_DEFLATED) as mdx:
+with zipfile.ZipFile('output.mdz', 'w', zipfile.ZIP_DEFLATED) as mdz:
     # Add manifest
-    mdx.writestr('manifest.json', json.dumps(manifest, indent=2))
+    mdz.writestr('manifest.json', json.dumps(manifest, indent=2))
 
     # Add content
-    mdx.writestr('document.md', markdown_content)
+    mdz.writestr('document.md', markdown_content)
 
     # Add assets
     for asset in assets:
-        mdx.write(asset.local_path, asset.archive_path)
+        mdz.write(asset.local_path, asset.archive_path)
 ```
 
 **Critical requirements:**
@@ -209,25 +209,25 @@ with zipfile.ZipFile('output.mdx', 'w', zipfile.ZIP_DEFLATED) as mdx:
 ### Required Validation Checks
 
 ```python
-def validate_mdx(path):
+def validate_mdz(path):
     errors = []
 
-    with zipfile.ZipFile(path, 'r') as mdx:
+    with zipfile.ZipFile(path, 'r') as mdz:
         # 1. Check required files exist
-        names = mdx.namelist()
+        names = mdz.namelist()
         if 'manifest.json' not in names:
             errors.append("Missing manifest.json")
 
         # 2. Parse and validate manifest
         try:
-            manifest = json.loads(mdx.read('manifest.json'))
+            manifest = json.loads(mdz.read('manifest.json'))
         except json.JSONDecodeError as e:
             errors.append(f"Invalid manifest JSON: {e}")
             return errors
 
         # 3. Check required fields
-        if 'mdx_version' not in manifest:
-            errors.append("Missing mdx_version")
+        if 'mdz_version' not in manifest:
+            errors.append("Missing mdz_version")
         if 'document' not in manifest:
             errors.append("Missing document section")
         else:
@@ -269,12 +269,12 @@ These aren't errors but should be flagged:
 
 ### Graceful Degradation
 
-Good MDX readers handle missing or malformed content gracefully:
+Good MDZ readers handle missing or malformed content gracefully:
 
 | Situation | Recommended Behavior |
 |-----------|---------------------|
 | Missing optional manifest fields | Use sensible defaults |
-| Unknown `mdx_version` | Warn but attempt to read |
+| Unknown `mdz_version` | Warn but attempt to read |
 | Unrecognized directive | Show directive text as placeholder |
 | Missing asset file | Show placeholder, log warning |
 | Corrupted asset | Skip asset, continue rendering |
@@ -283,11 +283,11 @@ Good MDX readers handle missing or malformed content gracefully:
 ### Common Error Messages
 
 ```
-MDX Error: Missing required file 'manifest.json'
-MDX Error: Invalid manifest - missing 'document.title'
-MDX Error: Entry point 'document.md' not found in archive
-MDX Warning: Asset 'assets/images/fig1.png' referenced but not found
-MDX Warning: Unknown mdx_version '2.0.0', attempting compatibility read
+MDZ Error: Missing required file 'manifest.json'
+MDZ Error: Invalid manifest - missing 'document.title'
+MDZ Error: Entry point 'document.md' not found in archive
+MDZ Warning: Asset 'assets/images/fig1.png' referenced but not found
+MDZ Warning: Unknown mdz_version '2.0.0', attempting compatibility read
 ```
 
 ---
@@ -364,15 +364,15 @@ extensions/
 import zipfile
 import json
 
-def read_mdx(path):
-    """Read an MDX file and return its contents."""
-    with zipfile.ZipFile(path, 'r') as mdx:
+def read_mdz(path):
+    """Read an MDZ file and return its contents."""
+    with zipfile.ZipFile(path, 'r') as mdz:
         # Read manifest
-        manifest = json.loads(mdx.read('manifest.json'))
+        manifest = json.loads(mdz.read('manifest.json'))
 
         # Read content
         entry = manifest.get('content', {}).get('entry_point', 'document.md')
-        content = mdx.read(entry).decode('utf-8')
+        content = mdz.read(entry).decode('utf-8')
 
         # Read assets from all categories
         assets = {}
@@ -381,8 +381,8 @@ def read_mdx(path):
             if isinstance(asset_list, list):
                 for asset in asset_list:
                     asset_path = asset.get('path')
-                    if asset_path and asset_path in mdx.namelist():
-                        assets[asset_path] = mdx.read(asset_path)
+                    if asset_path and asset_path in mdz.namelist():
+                        assets[asset_path] = mdz.read(asset_path)
 
         return {
             'manifest': manifest,
@@ -399,13 +399,13 @@ import json
 import uuid
 from datetime import datetime, timezone
 
-def write_mdx(path, title, content, assets=None):
-    """Create a new MDX file."""
+def write_mdz(path, title, content, assets=None):
+    """Create a new MDZ file."""
     assets = assets or []
     timestamp = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
     manifest = {
-        "mdx_version": "1.0.0",
+        "mdz_version": "1.0.0",
         "document": {
             "id": str(uuid.uuid4()),
             "title": title,
@@ -438,12 +438,12 @@ def write_mdx(path, title, content, assets=None):
         '.csv': 'data', '.json': 'data'
     }
 
-    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as mdx:
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as mdz:
         # Add assets first (to calculate manifest entries)
         for local_path, archive_path, mime_type in assets:
             with open(local_path, 'rb') as f:
                 data = f.read()
-            mdx.writestr(archive_path, data)
+            mdz.writestr(archive_path, data)
 
             # Determine category from file extension
             ext = '.' + archive_path.rsplit('.', 1)[-1].lower() if '.' in archive_path else ''
@@ -456,12 +456,12 @@ def write_mdx(path, title, content, assets=None):
             })
 
         # Add manifest and content
-        mdx.writestr('manifest.json', json.dumps(manifest, indent=2))
-        mdx.writestr('document.md', content)
+        mdz.writestr('manifest.json', json.dumps(manifest, indent=2))
+        mdz.writestr('document.md', content)
 
 # Usage
-write_mdx(
-    'output.mdx',
+write_mdz(
+    'output.mdz',
     'My Document',
     '# Hello\n\nThis is my document.\n\n![Figure](assets/images/fig.png)',
     [('local/fig.png', 'assets/images/fig.png', 'image/png')]
@@ -485,6 +485,6 @@ Before releasing your implementation:
 
 ## Reference
 
-- [Full Specification](../spec/MDX_FORMAT_SPECIFICATION.md)
-- [TypeScript Implementation](../implementations/typescript/mdx_format.ts)
-- [Python Implementation](../implementations/python/mdx_format.py)
+- [Full Specification](../spec/MDZ_FORMAT_SPECIFICATION.md)
+- [TypeScript Implementation](../implementations/typescript/mdz_format.ts)
+- [Python Implementation](../implementations/python/mdz_format.py)

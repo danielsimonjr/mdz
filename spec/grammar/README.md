@@ -64,7 +64,7 @@ validator rules are covered separately in `tests/validator/` (Phase 1.3).
 
 ## Versioning
 
-- **v1.1** grammar lives at `spec/MDX_FORMAT_SPECIFICATION_v1.1.md` §4.4 (prose).
+- **v1.1** grammar lives at `spec/MDZ_FORMAT_SPECIFICATION_v1.1.md` §4.4 (prose).
   This directory is v2.0+.
 - **v2.0** directives: `::cell`, `::output`, `::include`, locales, variants,
   profile, accessibility attrs, signatures, content-addressing.
@@ -72,7 +72,7 @@ validator rules are covered separately in `tests/validator/` (Phase 1.3).
 
 New grammar versions are strictly additive on the syntax side. Semantic
 tightening (e.g., rejecting silently-accepted malformed output in v1.1) is
-gated by the manifest's `mdx_version` field.
+gated by the manifest's `mdz_version` field.
 
 ## Roundtrip property
 

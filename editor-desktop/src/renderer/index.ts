@@ -129,9 +129,12 @@ tabAnnotations.addEventListener("click", () => activateSidebarTab("annotations")
  * archive load and held for the session; the editor doesn't
  * support hot-swapping mid-session.
  */
-let viewerRole: ViewerRole = "editor";
+const decisionButton = document.querySelector<HTMLButtonElement>("#new-decision")!;
+let viewerRole: ViewerRole = "public";
 window.editorApi.getRole().then((r) => {
   viewerRole = r;
+  decisionButton.hidden = r !== "editor";
+  refreshAnnotationsPanel();
 }).catch(() => undefined);
 
 function refreshAnnotationsPanel(): void {
@@ -144,14 +147,8 @@ function refreshAnnotationsPanel(): void {
     annotationCountEl.textContent = "0";
     return;
   }
-  // We don't yet have signature data wired up — pass an empty set
-  // AND `verified: false` so the sidebar fails closed. The empty set
-  // makes findTrustWarnings flag role-required signatures (editor /
-  // author / reviewer); the explicit `verified=false` ensures the
-  // remaining annotations (e.g. reader role, which has no
-  // signature-required rule) display "unverified" rather than an
-  // unearned "signed" pill. Phase 2.3b.4.4 will resolve real signature
-  // data from `security/signatures.json` and pass `verified: true`.
+  // Embedded public keys establish no editorial identity. Keep warnings until
+  // independent trusted-key verification is available in the sidebar.
   const verified = false;
   const warnings = findTrustWarnings(visible, new Set());
   const threads = buildThreads(visible);
@@ -165,43 +162,67 @@ function refreshAnnotationsPanel(): void {
   }
 }
 
-/**
- * Reply-button click handler. Phase 2.3b.4.3 minimal flow: prompt
- * the user for body text, call createAnnotation, persist via IPC,
- * refresh the panel. The "Add comment" target-selecting flow (which
- * needs editor-pane text-selection awareness) is a 2.3b.4.4
- * follow-up; for now Reply is the only creation surface.
- */
-annotationListEl.addEventListener("click", async (e) => {
-  const target = e.target as HTMLElement;
+decisionButton.addEventListener("click", () => void composeAnnotation());
+annotationListEl.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement;
   if (!target.matches("button[data-annotation-action='reply']")) return;
-  const parentArticle = target.closest<HTMLElement>("[data-annotation-id]");
-  const parentId = parentArticle?.dataset.annotationId;
-  if (!parentId) return;
-  if (!session) return;
-  const body = window.prompt("Reply text:", "");
-  if (!body || !body.trim()) return;
-  const role = viewerRole === "public" ? "reader" : "reviewer";
+  const parentId = target.closest<HTMLElement>("[data-annotation-id]")?.dataset.annotationId;
+  if (parentId) void composeAnnotation(parentId);
+});
+
+async function composeAnnotation(parentId?: string) {
+  if (!session || (!parentId && viewerRole !== "editor")) return;
+  if (!modifiedIndicator.hidden) {
+    window.alert("Save the current version before annotating.");
+    return;
+  }
+  if (/\.mdx$/i.test(session.path)) {
+    await saveFlow();
+    if (!session || /\.mdx$/i.test(session.path)) return;
+  }
+  const original = session;
+  const dialog = document.querySelector<HTMLDialogElement>("#reply-dialog")!;
+  const form = dialog.querySelector("form")!;
+  form.reset();
+  dialog.querySelector<HTMLElement>("#reply-heading")!.textContent = parentId ? "Reply to annotation" : "Record editorial decision";
+  dialog.querySelector<HTMLElement>("#decision-control")!.hidden = !!parentId;
+  dialog.querySelector<HTMLElement>("#decision-scope")!.hidden = !!parentId;
+  const sign = dialog.querySelector<HTMLInputElement>("[name=sign]")!;
+  sign.checked = !parentId;
+  sign.disabled = !parentId;
+  dialog.querySelector<HTMLButtonElement>("[value=save]")!.textContent = parentId ? "Save reply" : "Sign and save decision";
+  dialog.returnValue = "";
+  dialog.showModal();
+  await new Promise<void>((done) => dialog.addEventListener("close", () => done(), { once: true }));
+  if (dialog.returnValue !== "save" || session !== original) return;
+  const values = new FormData(form);
+  const body = String(values.get("reply") ?? "").trim();
+  if (!body) return;
+  const source = (session.manifest.content as { entry_point?: string })?.entry_point ?? "document.md";
+  const motivation = values.get("decision");
+  if (motivation !== "review-accept" && motivation !== "review-reject" && motivation !== "review-request-changes") return;
   const { annotation, path } = createAnnotation({
-    role,
-    motivation: "replying",
-    target: parentId,
+    role: parentId ? (viewerRole === "public" ? "reader" : "reviewer") : "editor",
+    motivation: parentId ? "replying" : motivation,
+    target: parentId ?? { source },
     body: { type: "TextualBody", value: body, format: "text/plain" },
   });
   const result = await window.editorApi.saveAnnotation(
     session.path,
     path,
     JSON.stringify(annotation, null, 2),
+    sign.checked,
   );
   if (!result.ok) {
-    window.alert(`Failed to save reply: ${result.error}`);
+    window.alert(`Failed to save annotation: ${result.error}`);
     return;
   }
   // Persist locally so the panel reflects immediately without a full
   // archive re-open. The next save/open will re-load from disk.
-  annotations = [...annotations, annotation];
+  if (session !== original) return;
+  annotations = [...annotations, JSON.parse(result.annotationJson) as Annotation];
   refreshAnnotationsPanel();
-});
+}
 
 function loadAnnotationsState(entries: ReadonlyMap<string, Uint8Array>): void {
   const result = loadAnnotations(entries);
@@ -707,6 +728,10 @@ async function ensurePane(initialContent: string): Promise<EditorPane> {
       onSave: () => {
         void saveFlow();
       },
+      resolveMedia: async (path) => {
+        const asset = await assetStore.materialize(path);
+        return asset ? URL.createObjectURL(new Blob([asset.bytes as BlobPart], { type: asset.mimeType })) : null;
+      },
       onPreviewRendered: (host) => {
         // Phase 2.3b.1.3: inject Run buttons next to each Python
         // cell. Idempotent — re-renders on debounced source updates
@@ -751,7 +776,8 @@ async function openFlow(): Promise<void> {
     baseline: result.archive.content,
   };
   setModified(false);
-  await assetStore.loadFromArchive(result.archive.entries);
+  await assetStore.loadFromArchive(result.archive.entries, result.archive.videos,
+    path => window.editorApi.readVideo(result.archive.videoId, path));
   renderAssetList();
   // Pick up references.json (root-level CSL-JSON) for the cite
   // picker's bibliography validation. AssetStore filters to `assets/`
@@ -768,6 +794,19 @@ async function openFlow(): Promise<void> {
 
 async function saveFlow(): Promise<void> {
   if (!pane || !session) return;
+  const original = session;
+  let destination = session.path;
+  if (/\.mdx$/i.test(destination)) {
+    const selected = await window.editorApi.pickSave(destination.replace(/\.mdx$/i, ".mdz"));
+    if (!selected || session !== original) return;
+    if (!/\.mdz$/i.test(selected)) {
+      titleEl.textContent = "Choose a filename ending in .mdz.";
+      return;
+    }
+    destination = selected;
+  }
+  await assetStore.prepareSave();
+  if (session !== original) return;
   const content = pane.getContent();
   // Project the asset store into manifest.assets so the saved archive
   // carries up-to-date paths + content_hashes. We mutate a copy of
@@ -790,7 +829,8 @@ async function saveFlow(): Promise<void> {
       localeAssets.push([localeEntry.path, new TextEncoder().encode(localeText)]);
     }
   }
-  const result = await window.editorApi.saveToPath(session.path, {
+  const result = await window.editorApi.saveToPath(destination, {
+    sourcePath: session.path,
     manifest: manifestCopy,
     content,
     assets: [...assetStore.toEntriesMap().entries(), ...localeAssets],
@@ -799,6 +839,9 @@ async function saveFlow(): Promise<void> {
     titleEl.textContent = `Save failed: ${result.error}`;
     return;
   }
+  if (session !== original) return;
+  session.path = destination;
+  pathEl.textContent = destination;
   session.manifest = manifestCopy;
   session.baseline = content;
   setModified(false);
@@ -849,7 +892,8 @@ async function importIpynbFlow(): Promise<void> {
     baseline: opened.archive.content,
   };
   setModified(false);
-  await assetStore.loadFromArchive(opened.archive.entries);
+  await assetStore.loadFromArchive(opened.archive.entries, opened.archive.videos,
+    path => window.editorApi.readVideo(opened.archive.videoId, path));
   renderAssetList();
   const refsBytes = opened.archive.entries.get("references.json");
   referencesJson = refsBytes ? new TextDecoder().decode(refsBytes) : null;

@@ -1,5 +1,5 @@
 /**
- * Generate MDX Viewer icons using PNG with pngjs-nozlib
+ * Generate MDZ Viewer icons using PNG with pngjs-nozlib
  * Simple solid color icons with rounded corners
  *
  * Run with: node generate-icons.js
@@ -129,7 +129,7 @@ function getPixel(x, y, width, height) {
     const g = Math.round(primaryG + (accentG - primaryG) * t);
     const b = Math.round(primaryB + (accentB - primaryB) * t);
 
-    // Draw "MDX" text (simplified - just "M" for small icons)
+    // Draw "MDZ" text (simplified - just "M" for small icons)
     const letterArea = {
         x: padding + size * 0.1,
         y: padding + size * 0.15,
@@ -171,7 +171,7 @@ if (!fs.existsSync(iconsDir)) {
     fs.mkdirSync(iconsDir);
 }
 
-console.log('Generating MDX Viewer icons...\n');
+console.log('Generating MDZ Viewer icons...\n');
 
 for (const size of sizes) {
     const png = createPNG(size, size, getPixel);

@@ -1,23 +1,23 @@
-# MDX Development Guide
+# MDZ Development Guide
 
-Welcome to the MDX (Markdown eXtended Container) development documentation. This guide covers everything you need to build software that works with MDX files.
+Welcome to the MDZ (Markdown Zipped Container) development documentation. This guide covers everything you need to build software that works with MDZ files.
 
 ## Who Is This For?
 
 | Guide | Audience |
 |-------|----------|
-| [Implementation Guide](implementation-guide.md) | Developers creating MDX readers/writers in any language |
+| [Implementation Guide](implementation-guide.md) | Developers creating MDZ readers/writers in any language |
 | [Tool Builder Guide](tool-builder-guide.md) | Developers building converters, validators, and utilities |
-| [Format Internals](format-internals.md) | Deep technical reference for the MDX format structure |
-| [Contributing](../CONTRIBUTING.md) | Contributors to the MDX specification and reference implementations |
+| [Format Internals](format-internals.md) | Deep technical reference for the MDZ format structure |
+| [Contributing](../CONTRIBUTING.md) | Contributors to the MDZ specification and reference implementations |
 
 ## Quick Orientation
 
-MDX is fundamentally simple: it's a **ZIP file** containing **Markdown** plus **assets**. Every implementation follows this pattern:
+MDZ is fundamentally simple: it's a **ZIP file** containing **Markdown** plus **assets**. Every implementation follows this pattern:
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                     document.mdx (ZIP)                      │
+│                     document.mdz (ZIP)                      │
 ├─────────────────────────────────────────────────────────────┤
 │  manifest.json  ──→  Metadata, asset registry, settings    │
 │  document.md    ──→  Primary content (CommonMark + ext)    │
@@ -27,12 +27,12 @@ MDX is fundamentally simple: it's a **ZIP file** containing **Markdown** plus **
 
 ## Minimum Viable Implementation
 
-To read an MDX file, you need:
+To read an MDZ file, you need:
 1. A ZIP library
 2. A JSON parser
 3. A Markdown renderer (optional for extraction-only tools)
 
-To write an MDX file, you additionally need:
+To write an MDZ file, you additionally need:
 1. A way to generate UUIDs
 2. Timestamp formatting (ISO 8601)
 
@@ -40,7 +40,7 @@ That's it. No special dependencies, no complex protocols.
 
 ## Implementation Maturity Levels
 
-When building MDX support, consider these tiers:
+When building MDZ support, consider these tiers:
 
 ### Level 1: Basic Reader
 - Extract ZIP contents
@@ -70,14 +70,14 @@ When building MDX support, consider these tiers:
 
 | Language | Location | Features |
 |----------|----------|----------|
-| TypeScript | `implementations/typescript/mdx_format.ts` | Full read/write, browser + Node.js |
-| Python | `implementations/python/mdx_format.py` | Document generation, validation |
+| TypeScript | `implementations/typescript/mdz_format.ts` | Full read/write, browser + Node.js |
+| Python | `implementations/python/mdz_format.py` | Document generation, validation |
 
 Both implementations are well-documented and serve as authoritative examples.
 
 ## Key Decisions
 
-When implementing MDX support, you'll face these choices:
+When implementing MDZ support, you'll face these choices:
 
 ### ZIP Library
 - **Requirement**: Must support DEFLATE compression
@@ -106,7 +106,7 @@ When implementing MDX support, you'll face these choices:
 □ Can read document.md (or custom entry_point)
 □ Correctly resolves relative asset paths
 □ Handles missing optional fields gracefully
-□ Validates mdx_version field
+□ Validates mdz_version field
 □ Generates valid manifest when writing
 □ Produces valid ZIP with DEFLATE compression
 □ Uses forward slashes in all internal paths
@@ -116,7 +116,7 @@ When implementing MDX support, you'll face these choices:
 
 ### Test Files
 
-Use `examples/example-document.mdx` as a reference test file. You can also:
+Use `examples/example-document.mdz` as a reference test file. You can also:
 
 1. Create test documents with the Python script
 2. Open your output in the web editor to verify
@@ -124,7 +124,7 @@ Use `examples/example-document.mdx` as a reference test file. You can also:
 
 ## Getting Help
 
-- **Specification questions**: See [spec/MDX_FORMAT_SPECIFICATION.md](../spec/MDX_FORMAT_SPECIFICATION.md)
+- **Specification questions**: See [spec/MDZ_FORMAT_SPECIFICATION.md](../spec/MDZ_FORMAT_SPECIFICATION.md)
 - **Implementation bugs**: Check the TypeScript/Python reference implementations
 - **Format proposals**: Open an issue with the `specification` label
 

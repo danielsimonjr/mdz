@@ -3,7 +3,7 @@
   "title": "manifest content_id doesn't match document.md",
   "rationale": "An adversary or a buggy writer may declare a content_id whose hash doesn't match the actual entry_point bytes. Verifier MUST reject — accepting a mismatch defeats the entire integrity layer.",
   "manifest": {
-    "mdx_version": "2.0.0",
+    "mdz_version": "2.0.0",
     "document": {
       "id": "00000000-0000-4000-8000-000000000001",
       "title": "Mismatch Fixture",

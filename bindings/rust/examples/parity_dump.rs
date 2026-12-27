@@ -117,7 +117,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let mut out = Map::new();
-    out.insert("mdx_version".into(), json!(m.mdx_version));
+    out.insert("mdz_version".into(), json!(m.mdz_version));
     out.insert("document".into(), Value::Object(doc));
     out.insert("content".into(), Value::Object(content));
 
@@ -134,6 +134,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 o.insert("signer".into(), Value::Object(signer));
                 o.insert("algorithm".into(), json!(s.algorithm));
                 o.insert("signature".into(), json!(s.signature));
+                insert_opt(&mut o, "scope", &s.scope);
+                insert_opt(&mut o, "canonicalization", &s.canonicalization);
+                insert_opt(&mut o, "certificate", &s.certificate);
                 insert_opt(&mut o, "timestamp", &s.timestamp);
                 insert_opt(&mut o, "prev_signature", &s.prev_signature);
                 Value::Object(o)
@@ -141,6 +144,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .collect();
         let mut secmap = Map::new();
         secmap.insert("signatures".into(), Value::Array(sigs));
+        insert_opt(&mut secmap, "permissions", &sec.permissions);
         if let Some(ic) = &sec.integrity {
             let mut io = Map::new();
             io.insert("algorithm".into(), json!(ic.algorithm));

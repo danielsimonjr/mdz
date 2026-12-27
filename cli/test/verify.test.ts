@@ -25,7 +25,7 @@ import { runChecks, decideExitCode, sigChainPrevHashV2 } from '../src/commands/v
 // Helper — build a minimal manifest with optional signatures.
 function mkManifest(overrides = {}) {
     return {
-        mdx_version: '2.0.0',
+        mdz_version: '2.0.0',
         document: {
             id: '00000000-0000-4000-8000-000000000000',
             title: 'T',
@@ -75,13 +75,13 @@ test('runChecks: passes on minimal valid manifest', () => {
     assert.strictEqual(report.failures.length, 0, JSON.stringify(report.failures));
 });
 
-test('runChecks: fails on missing mdx_version', () => {
+test('runChecks: fails on missing mdz_version', () => {
     const manifest = mkManifest();
-    delete manifest.mdx_version;
+    delete manifest.mdz_version;
     const report = runChecks(manifest, Buffer.from(JSON.stringify(manifest)), [], defaultTrust, noOpts);
     assert.ok(
-        report.failures.some((f) => f.includes('mdx_version')),
-        'expected mdx_version failure, got ' + JSON.stringify(report.failures),
+        report.failures.some((f) => f.includes('mdz_version')),
+        'expected mdz_version failure, got ' + JSON.stringify(report.failures),
     );
 });
 
@@ -97,7 +97,7 @@ test('runChecks: fails on missing document.id', () => {
 // ---------------------------------------------------------------------------
 
 test('runChecks: passes integrity when hash matches', () => {
-    const manifestBytes = Buffer.from('{"mdx_version":"2.0.0"}', 'utf8');
+    const manifestBytes = Buffer.from('{"mdz_version":"2.0.0"}', 'utf8');
     const declaredHash = sha256Hex(manifestBytes);
     // Mutate a deep copy of the manifest to declare the integrity; the
     // VERIFIED bytes are the SAME ones we hash, so the check passes.
@@ -388,4 +388,24 @@ test('runChecks: legacy v1.1 singular signature also flags cryptoVerifyPending',
     });
     const report = runChecks(manifest, Buffer.from(JSON.stringify(manifest)), [], defaultTrust, noOpts);
     assert.strictEqual(report.cryptoVerifyPending, true);
+});
+
+test('runChecks uses original legacy bytes for checksum verification', () => {
+    const original = Buffer.from('{ "mdx_version": "1.1.0" }\n');
+    const manifest = mkManifest({
+        security: { integrity: { manifest_checksum: 'sha256:' + sha256Hex(original) } }
+    });
+    delete manifest.mdz_version;
+    manifest.mdx_version = '1.1.0';
+    const report = runChecks(manifest, original, [], defaultTrust, noOpts);
+    assert.deepStrictEqual(report.failures, []);
+    assert.ok(report.passes.some(p => p.includes('manifest_checksum verifies')));
+    assert.equal(manifest.mdz_version, undefined);
+});
+
+test('runChecks reports duplicate version keys as a verification failure', () => {
+    const manifest = mkManifest({ mdx_version: '2.0.0' });
+    const report = runChecks(manifest, emptyManifest, [], defaultTrust, noOpts);
+    assert.match(report.failures[0], /Duplicate version fields/);
+    assert.equal(decideExitCode(report, noOpts), 3);
 });

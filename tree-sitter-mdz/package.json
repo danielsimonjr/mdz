@@ -24,8 +24,8 @@
   "tree-sitter": [
     {
       "scope": "source.mdz",
-      "file-types": ["mdz", "mdx"],
-      "injection-regex": "^(mdz|mdx)$"
+      "file-types": ["mdz"],
+      "injection-regex": "^mdz$"
     }
   ]
 }

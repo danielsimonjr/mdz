@@ -27,15 +27,15 @@ sys.path.insert(0, str(REPO_ROOT / "implementations" / "python"))
 if sys.platform == "win32" and hasattr(sys.stdout, "buffer"):
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
-import mdx_format  # noqa: E402
+import mdz_format  # noqa: E402
 
 
 def test_compute_checksum_warns_every_call_under_always_filter() -> None:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        mdx_format.compute_checksum(b"a")
-        mdx_format.compute_checksum(b"b")
-        mdx_format.compute_checksum(b"c")
+        mdz_format.compute_checksum(b"a")
+        mdz_format.compute_checksum(b"b")
+        mdz_format.compute_checksum(b"c")
     dep = [w for w in caught if issubclass(w.category, DeprecationWarning)]
     assert len(dep) == 3, f"expected 3 DeprecationWarnings under always-filter, got {len(dep)}"
 
@@ -43,14 +43,14 @@ def test_compute_checksum_warns_every_call_under_always_filter() -> None:
 def test_compute_content_hash_is_silent() -> None:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        mdx_format.compute_content_hash(b"a")
-        mdx_format.compute_content_hash(b"b")
+        mdz_format.compute_content_hash(b"a")
+        mdz_format.compute_content_hash(b"b")
     dep = [w for w in caught if issubclass(w.category, DeprecationWarning)]
     assert len(dep) == 0, f"compute_content_hash should not emit warnings; got {len(dep)}"
 
 
 def test_compute_checksum_output_format() -> None:
-    out = mdx_format.compute_checksum(b"abc")
+    out = mdz_format.compute_checksum(b"abc")
     assert out.startswith("sha256:"), f"missing sha256: prefix in {out!r}"
     # Known sha256 vector for "abc".
     assert out == "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
@@ -61,8 +61,8 @@ def test_compute_content_hash_matches_checksum_bytes() -> None:
     # Swallow the deprecation so the assertion isn't polluted.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
-        legacy = mdx_format.compute_checksum(b"hello world")
-    v2 = mdx_format.compute_content_hash(b"hello world")
+        legacy = mdz_format.compute_checksum(b"hello world")
+    v2 = mdz_format.compute_content_hash(b"hello world")
     assert legacy == v2, "content_hash and checksum compute different values"
 
 

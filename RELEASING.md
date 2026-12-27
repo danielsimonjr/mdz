@@ -54,7 +54,7 @@ should not be lockstep-bumped.
 | Package | Path | Currently `private` | In `ignore` list |
 | --- | --- | --- | --- |
 | `mdz-cli` | `cli/` | no | no |
-| `mdx-format` | `implementations/typescript/` | no | no |
+| `mdz-format` | `implementations/typescript/` | no | no |
 | `@mdz-format/viewer` | `packages/mdz-viewer/` | yes (temporary) | no |
 | `@mdz-format/viewer-hosted` | `packages/mdz-viewer-hosted/` | yes | yes |
 | `@mdz-format/editor-desktop` | `editor-desktop/` | yes | yes |
@@ -79,12 +79,12 @@ flag.
 
 Tags like `v1.0.0-draft` and `v1.1.0-draft` are MDZ **format-spec
 milestone** markers, NOT package release tags. They mark the state of
-`spec/MDX_FORMAT_SPECIFICATION_v*.md` at a point in time. Keep them; they
+`spec/MDZ_FORMAT_SPECIFICATION_v*.md` at a point in time. Keep them; they
 are informational and feed into roadmap citations.
 
 Package release tags from changesets follow the pattern
 `<package-name>@<version>` (e.g. `mdz-cli@1.0.1`,
-`mdx-format@1.2.0`). The two namespaces do not collide.
+`mdz-format@1.2.0`). The two namespaces do not collide.
 
 ## Pre-release / alpha / beta lines
 

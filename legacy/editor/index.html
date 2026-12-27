@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MDX Editor - Markdown eXtended Container</title>
+    <title>MDZ Editor - Markdown Zipped Container</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/11.1.1/marked.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
@@ -548,7 +548,7 @@
         <!-- Header -->
         <header class="header">
             <div class="logo">
-                <div class="logo-icon">MDX</div>
+                <div class="logo-icon">MDZ</div>
                 <span>Editor</span>
             </div>
             <input type="text" class="doc-title" id="docTitle" value="Untitled Document" />
@@ -645,9 +645,9 @@
                     <!-- WYSIWYG Editor -->
                     <div class="editor-pane" id="wysiwygPane">
                         <div class="wysiwyg-editor" id="wysiwygEditor" contenteditable="true">
-                            <h1>Welcome to MDX Editor</h1>
+                            <h1>Welcome to MDZ Editor</h1>
                             <p>Start writing your document here. Use the toolbar above for formatting.</p>
-                            <p>MDX documents bundle your content with images, videos, and other assets into a single portable file.</p>
+                            <p>MDZ documents bundle your content with images, videos, and other assets into a single portable file.</p>
                         </div>
                     </div>
 
@@ -673,7 +673,7 @@
     </div>
 
     <!-- Hidden File Inputs -->
-    <input type="file" id="fileInput" accept=".mdx,.zip" style="display:none">
+    <input type="file" id="fileInput" accept=".mdz,.zip" style="display:none">
     <input type="file" id="assetInput" accept="image/*,video/*,audio/*,.pdf,.csv,.json,.gltf,.glb" multiple style="display:none">
 
     <!-- Document Settings Modal -->
@@ -797,10 +797,10 @@
 
     <script>
     // =========================================================================
-    // MDX Editor Application
+    // MDZ Editor Application
     // =========================================================================
 
-    class MDXEditor {
+    class MDZEditor {
         constructor() {
             this.document = {
                 manifest: this.createDefaultManifest(),
@@ -847,7 +847,7 @@
 
         createDefaultManifest() {
             return {
-                mdx_version: '1.1.0',
+                mdz_version: '1.1.0',
                 document: {
                     id: crypto.randomUUID(),
                     title: 'Untitled Document',
@@ -1087,7 +1087,7 @@
 
                 // Read manifest
                 const manifestFile = contents.file('manifest.json');
-                if (!manifestFile) throw new Error('Invalid MDX: missing manifest.json');
+                if (!manifestFile) throw new Error('Invalid MDZ: missing manifest.json');
                 this.document.manifest = JSON.parse(await manifestFile.async('text'));
 
                 // Read content
@@ -1148,7 +1148,7 @@
 
                 // Generate and download
                 const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-                const filename = this.slugify(this.elements.docTitle.value) + '.mdx';
+                const filename = this.slugify(this.elements.docTitle.value) + '.mdz';
 
                 const link = document.createElement('a');
                 link.href = URL.createObjectURL(blob);
@@ -1467,7 +1467,7 @@
     // Initialize
     // =========================================================================
 
-    const editor = new MDXEditor();
+    const editor = new MDZEditor();
     </script>
 </body>
 </html>

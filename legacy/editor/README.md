@@ -1,6 +1,6 @@
-# MDX Editor
+# MDZ Editor
 
-A lightweight, web-based WYSIWYG editor for MDX (Markdown eXtended Container) documents.
+A lightweight, web-based WYSIWYG editor for MDZ (Markdown Zipped Container) documents.
 
 ## Features
 
@@ -53,8 +53,8 @@ Then open `http://localhost:8000` in your browser.
 | Action | Method |
 |--------|--------|
 | New Document | Click "New" or Ctrl+N |
-| Open MDX | Click "Open" or Ctrl+O |
-| Save MDX | Click "Save" or Ctrl+S |
+| Open MDZ | Click "Open" or Ctrl+O |
+| Save MDZ | Click "Save" or Ctrl+S |
 | Settings | Click gear icon |
 
 ### Keyboard Shortcuts
@@ -73,7 +73,7 @@ Then open `http://localhost:8000` in your browser.
 ## Technical Details
 
 ### Dependencies (loaded via CDN)
-- JSZip - MDX archive handling
+- JSZip - MDZ archive handling
 - Marked - Markdown parsing
 - Highlight.js - Code syntax highlighting
 - Turndown - HTML to Markdown conversion

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Read an MDZ document</title>
+<style>
+  body { margin: auto; padding: 2rem; max-width: 52rem; font: 1rem/1.5 system-ui; color: #162d37; }
+  label { display: grid; gap: 1rem; padding: 2rem; border: 2px dashed #236471; border-radius: .75rem; background: #effaf8; }
+  input { max-width: 100%; font: inherit; }
+  :focus-visible { outline: 3px solid #15567d; outline-offset: 4px; }
+  mdz-viewer { margin-top: 2rem; }
+</style>
+<main>
+  <h1>Read an MDZ document</h1>
+  <label>Drop an .mdz file here or choose one from your device
+    <input type="file" accept=".mdz">
+  </label>
+  <p>The reader opens your file locally. Documents can reference external media.</p>
+  <mdz-viewer></mdz-viewer>
+</main>
+<script type="module">
+  import "./src/index.ts";
+  const viewer = document.querySelector("mdz-viewer");
+  const input = document.querySelector("input");
+  input.onchange = () => { if (input.files.length) viewer.setArchive(input.files[0]); };
+  document.ondragover = event => event.preventDefault();
+  document.ondrop = event => {
+    event.preventDefault();
+    const file = event.dataTransfer.files[0];
+    if (file) viewer.setArchive(file);
+  };
+</script>
+</html>

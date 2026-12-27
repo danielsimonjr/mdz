@@ -23,7 +23,7 @@ const enc = new TextEncoder();
 const dec = new TextDecoder("utf-8");
 
 const MINIMAL_MANIFEST = {
-  mdx_version: "2.0.0",
+  mdz_version: "2.0.0",
   document: {
     id: "00000000-0000-0000-0000-000000000123",
     title: "Editor Shell Smoke",
@@ -200,5 +200,48 @@ describe("saveArchive", () => {
     // fflate's unzipSync returns an object whose key order matches the
     // ZIP's local-header order. manifest.json must be first.
     expect(Object.keys(inflated)[0]).toBe("manifest.json");
+  });
+});
+
+describe("deferred video extraction", () => {
+  it("uses the original ZIP on demand and saves untouched clips, excluding removals", async () => {
+    const { DeferredVideos } = await import("../src/main/archive-io.js");
+    const { AssetStore } = await import("../src/renderer/asset-store.js");
+    const fs = new MemoryFs();
+    const first = "assets/video/first.mp4";
+    const other = "assets/video/other.webm";
+    const removed = "assets/video/removed.mp4";
+    const original = buildMdz({
+      [first]: enc.encode("first"),
+      [other]: enc.encode("other"),
+      [removed]: enc.encode("removed"),
+    });
+    fs.seed("doc.mdz", original);
+    const videos = new DeferredVideos();
+    const archive = await openArchive("doc.mdz", fs, videos);
+    expect(archive.entries.has(first)).toBe(false);
+    expect(videos.sizes.get(first)).toBe(5);
+    expect(() => videos.read("manifest.json")).toThrow("Unknown video");
+    fs.seed("doc.mdz", buildMdz());
+    const loaded: string[] = [];
+    const assets = new AssetStore();
+    await assets.loadFromArchive(archive.entries, videos.sizes, async path => {
+      loaded.push(path);
+      return videos.read(path);
+    });
+    expect(loaded).toEqual([]);
+    expect(() => assets.toEntriesMap()).toThrow("unloaded");
+    expect((await assets.materialize(first))?.bytes).toEqual(enc.encode("first"));
+    expect(loaded).toEqual([first]);
+    assets.remove(removed);
+    await assets.prepareSave();
+    expect(loaded).toEqual([first, other]);
+    await saveArchive("doc.mdz", {
+      content: archive.content, manifest: archive.manifest, assets: assets.toEntriesMap(),
+    }, fs);
+    const saved = await openArchive("doc.mdz", fs);
+    expect(saved.entries.get(first)).toEqual(enc.encode("first"));
+    expect(saved.entries.get(other)).toEqual(enc.encode("other"));
+    expect(saved.entries.has(removed)).toBe(false);
   });
 });

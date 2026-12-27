@@ -9,7 +9,7 @@
  * Scope of this alpha:
  *   - Syntax highlighting via syntaxes/mdz.tmLanguage.json (grammar).
  *   - CLI pass-through commands (invoke mdz, show output in OUTPUT channel).
- *   - Webview preview of .mdz / .mdx files.
+ *   - Webview preview of .mdz / .mdz files.
  *
  * Not yet:
  *   - IntelliSense for directive attributes (requires tree-sitter wiring).

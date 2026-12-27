@@ -16,6 +16,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { EditorApi } from "./types.js";
 
 const api: EditorApi = {
+  readVideo: (id, path) => ipcRenderer.invoke("archive:video", id, path),
   openFromPath: async (path) =>
     ipcRenderer.invoke("archive:open", path) as ReturnType<EditorApi["openFromPath"]>,
   saveToPath: async (path, payload) =>
@@ -35,8 +36,8 @@ const api: EditorApi = {
     return () => ipcRenderer.removeListener(channel, listener);
   },
   getRole: async () => ipcRenderer.invoke("role:get") as Promise<"public" | "editor">,
-  saveAnnotation: async (archivePath, annotationPath, annotationJson) =>
-    ipcRenderer.invoke("annotations:save", archivePath, annotationPath, annotationJson) as ReturnType<
+  saveAnnotation: async (archivePath, annotationPath, annotationJson, signReply) =>
+    ipcRenderer.invoke("annotations:save", archivePath, annotationPath, annotationJson, signReply) as ReturnType<
       EditorApi["saveAnnotation"]
     >,
 };

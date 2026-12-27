@@ -25,12 +25,14 @@ import { dirname, join } from "node:path";
 import { promises as fsp, existsSync } from "node:fs";
 
 import {
+  DeferredVideos,
   openArchive,
   saveArchive,
   ArchiveOpenError,
   ArchiveSaveError,
   type FsLike,
 } from "./archive-io.js";
+import { appendAnnotation, decisionRequested, privateKey, revision } from "./annotation-signatures.js";
 import { runIpynbImport } from "./ipynb-import.js";
 import { encodeVariants, type VariantPlanEntry } from "./variant-encoder.js";
 
@@ -126,9 +128,22 @@ function createWindow(): void {
 // IPC handlers — thin wrappers around the pure archive-io functions
 // ---------------------------------------------------------------------------
 
+let currentVideos: DeferredVideos | undefined;
+let currentVideoId = 0;
+let currentRevision: { path: string; digest: string } | undefined;
+
+ipcMain.handle("archive:video", (_e, id: number, path: string) => {
+  if (!currentVideos || id !== currentVideoId) throw new ArchiveOpenError("Archive changed.");
+  return currentVideos.read(path);
+});
+
 ipcMain.handle("archive:open", async (_e, path: string) => {
   try {
-    return { ok: true, archive: await openArchive(path, nodeFs) };
+    const videos = new DeferredVideos();
+    const archive = await openArchive(path, nodeFs, videos);
+    currentVideos = videos;
+    currentRevision = { path, digest: revision(archive) };
+    return { ok: true, archive: { ...archive, videoId: ++currentVideoId, videos: videos.sizes } };
   } catch (e) {
     if (e instanceof ArchiveOpenError) {
       return { ok: false, error: e.message };
@@ -139,17 +154,31 @@ ipcMain.handle("archive:open", async (_e, path: string) => {
 
 ipcMain.handle("archive:save", async (_e, path: string, payload: {
   manifest: Record<string, unknown>;
+  sourcePath?: string;
   content: string;
   /** IPC serializes Map → array of [k, Uint8Array] pairs; restore here. */
   assets?: Array<[string, Uint8Array]>;
 }) => {
   try {
-    const assetMap = payload.assets ? new Map(payload.assets) : undefined;
+    const assetMap = new Map(payload.assets);
+    // Replies are persisted independently. Keep their exact bytes on subsequent saves.
+    const source = payload.sourcePath ?? path;
+    if (await nodeFs.exists(source)) {
+      const previous = await openArchive(source, nodeFs, new DeferredVideos());
+      for (const [entry, data] of previous.entries) {
+        if (entry.startsWith("annotations/") || entry === "security/signatures.json" ||
+            entry.startsWith("history/") || entry === "references.json") {
+          assetMap.set(entry, data);
+        }
+      }
+    }
     await saveArchive(
       path,
       { manifest: payload.manifest, content: payload.content, assets: assetMap },
       nodeFs,
     );
+    const saved = await openArchive(path, nodeFs, new DeferredVideos());
+    currentRevision = { path, digest: revision(saved) };
     return { ok: true };
   } catch (e) {
     if (e instanceof ArchiveSaveError) {
@@ -209,54 +238,34 @@ ipcMain.handle("ipynb:import", async (_e, ipynbPath: string) => {
 
 ipcMain.handle("role:get", async () => launchRole);
 
-/**
- * Persist a fresh annotation into the currently-open archive
- * (Phase 2.3b.4.3). Reads the archive's current bytes, splices in
- * the new annotation entry, and writes the archive back. Uses
- * `archive-io.ts`'s pure save helper so the same write path that
- * the rest of the editor exercises also gates new annotations
- * (deterministic ordering, manifest checksum recompute, etc.).
- *
- * Signing is NOT performed here. A future Phase 2.3b.4.4 follow-up
- * adds the ed25519 step + `security/signatures.json` patch.
- */
 ipcMain.handle(
   "annotations:save",
-  async (_e, archivePath: string, annotationPath: string, annotationJson: string) => {
+  async (_e, archivePath: string, annotationPath: string, annotationJson: string, signReply = false) => {
     try {
-      if (!annotationPath.startsWith("annotations/") || !annotationPath.endsWith(".json")) {
-        return { ok: false, error: `unsafe annotation path: ${annotationPath}` };
-      }
-      // Defense-in-depth: the renderer constructs both paths but main
-      // is the authority — reject anything trying to escape the
-      // annotations/ directory or write a non-JSON file.
-      if (annotationPath.includes("..") || annotationPath.includes("//")) {
-        return { ok: false, error: `path traversal blocked: ${annotationPath}` };
+      const decision = decisionRequested(annotationJson);
+      if (decision && launchRole !== "editor") throw new ArchiveSaveError("Editor mode required.");
+      const expected = currentRevision;
+      if (!expected || archivePath !== expected.path) throw new ArchiveSaveError("Open the document first.");
+      let key;
+      if (signReply || decision) {
+        if (!mainWindow) return { ok: false, error: "No active window." };
+        const result = await dialog.showOpenDialog(mainWindow, {
+          title: decision ? "Sign editorial decision with an Ed25519 private PEM" : "Sign reply with an Ed25519 private PEM",
+          properties: ["openFile"],
+          filters: [{ name: "Private key", extensions: ["pem", "key"] }],
+        });
+        if (result.canceled) return { ok: false, error: "Signing cancelled. No annotation saved." };
+        key = privateKey(await fsp.readFile(result.filePaths[0]));
       }
       const opened = await openArchive(archivePath, nodeFs);
-      // saveArchive treats `manifest.json` + the entry_point as
-      // canonical — any other entry passed via `assets` would collide.
-      // Project the entry map down to non-canonical files only.
-      const entryPoint =
-        ((opened.manifest.content as { entry_point?: unknown })?.entry_point as string) ||
-        "document.md";
-      const assets = new Map<string, Uint8Array>();
-      for (const [p, bytes] of opened.entries) {
-        if (p === "manifest.json" || p === entryPoint) continue;
-        assets.set(p, bytes);
+      if (expected !== currentRevision || expected.digest !== revision(opened)) {
+        throw new ArchiveSaveError("Document changed. Reopen the saved version before annotating.");
       }
-      assets.set(annotationPath, new TextEncoder().encode(annotationJson));
-      await saveArchive(
-        archivePath,
-        { manifest: opened.manifest, content: opened.content, assets },
-        nodeFs,
-      );
-      return { ok: true };
+      const updated = appendAnnotation(opened, annotationPath, annotationJson, key);
+      await nodeFs.writeFile(archivePath, updated.zip);
+      return { ok: true, annotationJson: updated.annotationJson };
     } catch (e) {
-      if (e instanceof ArchiveOpenError || e instanceof ArchiveSaveError) {
-        return { ok: false, error: e.message };
-      }
-      throw e;
+      return { ok: false, error: e instanceof ArchiveSaveError ? e.message : "Could not save annotation." };
     }
   },
 );

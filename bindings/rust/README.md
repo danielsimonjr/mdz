@@ -29,7 +29,7 @@ fn main() -> Result<(), mdz::Error> {
     let archive = Archive::open(&bytes)?;
 
     println!("Title:   {}", archive.manifest().document.title);
-    println!("Version: {}", archive.manifest().mdx_version);
+    println!("Version: {}", archive.manifest().mdz_version);
 
     // Locale resolution — pass user's preferred BCP 47 tags.
     let content = archive.document_content(&["ja-JP", "en-US"])?;

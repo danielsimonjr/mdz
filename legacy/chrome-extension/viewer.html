@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MDX Viewer</title>
+    <title>MDZ Viewer</title>
     <link rel="stylesheet" href="viewer.css">
     <link rel="stylesheet" href="lib/github.min.css">
 </head>
@@ -12,7 +12,7 @@
         <!-- Header -->
         <header class="header">
             <div class="logo">
-                <div class="logo-icon">MDX</div>
+                <div class="logo-icon">MDZ</div>
                 <span>Viewer</span>
             </div>
             <div class="doc-info">
@@ -88,18 +88,18 @@
                             <polyline points="10 9 9 9 8 9"></polyline>
                         </svg>
                     </div>
-                    <h2>MDX Viewer</h2>
-                    <p>Open an MDX document to view its contents, or drag and drop a file here.</p>
+                    <h2>MDZ Viewer</h2>
+                    <p>Open an MDZ document to view its contents, or drag and drop a file here.</p>
                     <div class="welcome-actions">
                         <button class="btn btn-primary" id="btnOpenWelcome">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
                             </svg>
-                            Open MDX File
+                            Open MDZ File
                         </button>
                     </div>
                     <div class="welcome-hint">
-                        Supports <code>.mdx</code> and <code>.mdxc</code> files
+                        Supports <code>.mdz</code> files
                     </div>
                 </div>
 
@@ -120,7 +120,7 @@
     </div>
 
     <!-- Hidden File Input -->
-    <input type="file" id="fileInput" accept=".mdx,.mdxc,.zip" style="display:none">
+    <input type="file" id="fileInput" accept=".mdz,.zip" style="display:none">
 
     <!-- Document Info Modal -->
     <div class="modal-overlay" id="infoModal">
@@ -210,7 +210,7 @@
                 <polyline points="17 8 12 3 7 8"></polyline>
                 <line x1="12" y1="3" x2="12" y2="15"></line>
             </svg>
-            <span>Drop MDX file to open</span>
+            <span>Drop MDZ file to open</span>
         </div>
     </div>
 

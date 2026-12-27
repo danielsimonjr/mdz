@@ -80,6 +80,8 @@ export interface RenderOptions {
    * to a blob URL or `null` if the asset isn't in the archive.
    */
   resolveAsset: (path: string) => string | null;
+  /** Defer archive-backed media until observeMedia sees it in the viewport. */
+  deferMedia?: boolean;
   /**
    * CSL-JSON references keyed by id (parsed from `references.json` if
    * present in the archive). Empty / omitted disables citation rendering
@@ -232,7 +234,7 @@ function sanitizeHtml(html: string, opts: RenderOptions): string {
   // agree on where `body` is. Browsers auto-wrap fragments in body;
   // linkedom does not, producing empty `doc.body` for bare fragments.
   const wrapped = `<!DOCTYPE html><html><head></head><body>${html}</body></html>`;
-  const doc = new DOMParser().parseFromString(wrapped, "text/html");
+  const doc = new DOMParser().parseFromString(toSanitizedHtml(wrapped) as string, "text/html");
   // Extract the body element robustly: browsers expose doc.body; linkedom
   // exposes it too but only when the input was wrapped (the case above).
   const body = doc.body ?? doc.querySelector?.("body");
@@ -328,6 +330,12 @@ function sanitizeAttributes(
     }
     // URL attributes — rewrite to blob URL for archive-relative paths,
     // drop dangerous protocols (javascript:, data: with HTML, etc.).
+    if (opts.deferMedia && ["img", "video", "audio"].includes(tag) &&
+        (name === "src" || name === "poster") && /^assets\//.test(attr.value)) {
+      el.removeAttribute(attr.name);
+      el.setAttribute("data-mdz-" + name, attr.value);
+      continue;
+    }
     if (isUrlAttr(name)) {
       const rewritten = rewriteUrl(attr.value, opts);
       if (rewritten === null) el.removeAttribute(attr.name);

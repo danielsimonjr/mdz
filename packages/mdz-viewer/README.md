@@ -1,7 +1,7 @@
 # @mdz-format/viewer
 
 Framework-agnostic `<mdz-viewer>` web component for rendering MDZ (Markdown
-Zipped Container) archives — and legacy `.mdx` archives — in any browser.
+Zipped Container) archives in any browser.
 
 **Status:** 0.1.0-alpha. Core rendering works; signature verification, cell
 re-execution, and accessibility conformance are landing in Phase 3.
@@ -133,3 +133,22 @@ npm run typecheck # tsc --noEmit
 ## License
 
 MIT
+
+## Local demo and streaming
+
+Run `bun run dev` in this directory to try the local file picker and drop
+zone. Tab to **Skip to document** or open **Document metadata** with Enter.
+The `show-manifest` attribute expands metadata initially.
+
+Use `<mdz-viewer streaming src="paper.mdz"></mdz-viewer>` for archives
+served with HTTP byte ranges. Cross-origin hosts should expose
+`Accept-Ranges` and `Content-Range` via CORS. The reader falls back to
+a full download when ranges are unsupported. It defers non-Markdown files
+in `assets/` and skips history in range mode. Images, video and audio
+load as they enter the viewport. A declared SHA-256 mismatch prevents
+display and emits `mdz-asset-unverified`. This checks content against the
+manifest and does not authenticate the manifest itself.
+
+Programmatic callers using `loadArchive(url, { streaming: true })` should
+await `archive.loadAsset?.(path)` before reading an asset from
+`archive.entries`. Ordinary loads retain the complete entries map.

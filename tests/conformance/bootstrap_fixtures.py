@@ -98,7 +98,7 @@ POSITIVE_FIXTURES: dict[str, str] = {
     "include-local.md": '::include[target="appendix.md"]\n',
     "include-with-fragment.md": '::include[target="chapter.md" fragment="#conclusion"]\n',
     "include-with-hash.md": (
-        '::include[target="mdx://urn:mdx:doc:shared/content.md"]'
+        '::include[target="mdz://urn:mdz:doc:shared/content.md"]'
         '{content_hash="sha256:abc"}\n'
     ),
     "figure-labeled.md": (

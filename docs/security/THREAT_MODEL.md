@@ -71,11 +71,11 @@ attributes hoping the viewer renders them.
   archive refused) rather than silently stripped — authors rarely
   intend `../etc/passwd`; silent drop would hide the problem.
 - **Mitigation (writer SDK, desktop editors):** the TypeScript
-  `sanitizePath` helper in `implementations/typescript/mdx_format.ts`
+  `sanitizePath` helper in `implementations/typescript/mdz_format.ts`
   strips `..` segments; desktop editors MUST apply it before
   `fs.writeFile` when extracting.
 - **Negative tests:** property-test in
-  `implementations/typescript/mdx_format.property.test.ts`
+  `implementations/typescript/mdz_format.property.test.ts`
   asserts `sanitizePath never produces a .. segment` for arbitrary
   input.
 
@@ -225,7 +225,7 @@ viewer fetches from the attacker.
 **Elevation.** Malicious page tricks the content script into opening an
 attacker-controlled archive in the viewer.
 - **Mitigation:** content script only LISTENS for user clicks on `.mdz` /
-  `.mdx` links — it doesn't auto-open archives. Any archive load is a
+  `.mdz` links — it doesn't auto-open archives. Any archive load is a
   deliberate user action.
 - **Mitigation:** viewer page runs in extension context (not host-page
   context), isolated via Chrome's per-extension origin.

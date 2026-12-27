@@ -1,20 +1,20 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://mdx-format.org/schemas/manifest.schema.json",
-  "title": "MDX Manifest Schema",
-  "description": "JSON Schema for MDX (Markdown eXtended Container) manifest.json files",
+  "$id": "https://mdz-format.org/schemas/manifest.schema.json",
+  "title": "MDZ Manifest Schema",
+  "description": "JSON Schema for MDZ (Markdown Zipped Container) manifest.json files",
   "type": "object",
-  "required": ["mdx_version", "document", "content"],
+  "required": ["mdz_version", "document", "content"],
   "properties": {
     "$schema": {
       "type": "string",
       "format": "uri",
       "description": "JSON Schema URI for validation"
     },
-    "mdx_version": {
+    "mdz_version": {
       "type": "string",
       "pattern": "^\\d+\\.\\d+\\.\\d+(-[a-zA-Z0-9.]+)?$",
-      "description": "MDX specification version (SemVer format)"
+      "description": "MDZ specification version (SemVer format)"
     },
     "document": {
       "$ref": "#/$defs/documentInfo"

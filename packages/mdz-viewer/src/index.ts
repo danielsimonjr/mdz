@@ -41,3 +41,4 @@ export type {
   SnapshotDelta,
   EntryReader,
 } from "./snapshots.js";
+export { observeMedia } from "./lazy-media.js";
