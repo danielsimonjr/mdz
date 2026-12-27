@@ -1,4 +1,5 @@
 import AdmZip from 'adm-zip';
+import { parseManifest } from '@mdz-format/validation/archive';
 import { canonicalManifest } from '../lib/manifest.js';
 import { writeNewArchive } from '../lib/archive-output.js';
 
@@ -34,7 +35,7 @@ export default function convertCommand(file: string, options: { output: string }
         const zip = new AdmZip(file);
         const entry = zip.getEntry('manifest.json');
         if (!entry) throw new Error('Missing manifest.json');
-        const source = JSON.parse(entry.getData().toString('utf8'));
+        const source = parseManifest(entry.getData());
         const manifest = canonicalManifest(source);
         if (!manifest.mdz_version) throw new Error('Missing mdz_version');
         const security = manifest.security;

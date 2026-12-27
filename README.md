@@ -6,7 +6,7 @@ executable code cells, data, figures, citations, multi-signature
 provenance, and accessibility metadata.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Specification](https://img.shields.io/badge/Spec-v2.0.0--Draft-orange.svg)](spec/MDZ_FORMAT_SPECIFICATION_v2.0.md)
+[![Specification](https://img.shields.io/badge/Spec-v2.0.0--rc.1-blue.svg)](spec/MDZ_FORMAT_SPECIFICATION_v2.0.md)
 
 > **STATUS: experimental research project.** The tooling targets
 > professional-grade UX (polished, keyboard-first, accessible, fast). The
@@ -186,7 +186,8 @@ The complete specification is available at:
 - **v1.1** (Predecessor): [spec/MDZ_FORMAT_SPECIFICATION_v1.1.md](spec/MDZ_FORMAT_SPECIFICATION_v1.1.md)
 - **v1.0**: [spec/MDZ_FORMAT_SPECIFICATION.md](spec/MDZ_FORMAT_SPECIFICATION.md)
 
-**Current Version:** 2.0.0 (Draft)
+**Release candidate** [2.0.0-rc.1 notes and review checklist](spec/RELEASE-v2.0.md).
+The manifest version is `2.0.0`. Final approval and publication are pending.
 
 Use `.mdz` and the proposed media type `application/vnd.mdz-container+zip`.
 
@@ -195,11 +196,13 @@ Use `.mdz` and the proposed media type `application/vnd.mdz-container+zip`.
 [`spec/manifest.schema.json`](spec/manifest.schema.json) (v1.1 baseline,
 still accepted by readers).
 
-**Profiles** (spec §7):
+**Profiles** (spec §13)
+[`spec/profiles/mdz-core-v1.json`](spec/profiles/mdz-core-v1.json) (baseline),
 [`spec/profiles/mdz-advanced-v1.json`](spec/profiles/mdz-advanced-v1.json) (strict superset),
 [`spec/profiles/scientific-paper-v1.json`](spec/profiles/scientific-paper-v1.json) (IMRaD + CSL-JSON + DID/ORCID),
 [`spec/profiles/api-reference-v1.json`](spec/profiles/api-reference-v1.json) (semver doc + Endpoints section).
-Validate with `mdz validate <file> --profile <id>`.
+Use `mdz validate <file> --profile <id>` to check fields, extensions and
+required file presence. Check the remaining profile rules separately.
 
 ## Comparison with Other Formats
 

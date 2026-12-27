@@ -8,7 +8,7 @@
  *                              delta chain.
  *   - `create <file> --version <v> [--parent <p>] [--message <m>]`
  *                              Add a new snapshot. Reads the
- *                              archive's current `document.md`,
+ *                              archive's primary entry point,
  *                              compares against `--parent`'s
  *                              reconstructed content, writes the
  *                              unified-diff patch + updates
@@ -23,7 +23,8 @@
 'use strict';
 
 import fs from 'fs';
-import { requireEditable } from '../lib/archive-output.js';
+import { archiveBytes, requireEditable } from '../lib/archive-output.js';
+import { digestHex, parseManifest, validArchivePath } from '@mdz-format/validation/archive';
 import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import chalk from 'chalk';
@@ -47,8 +48,8 @@ function loadArchive(file, editing = false) {
     process.exit(1);
   }
   const zip = new AdmZip(filePath, { noSort: true });
-  const data = readEntryText(zip, 'manifest.json');
-  const raw = data === null ? null : JSON.parse(data);
+  const data = zip.readFile('manifest.json');
+  const raw = data === null ? null : parseManifest(data);
   const manifest = raw === null ? null : canonicalManifest(raw);
   if (editing) {
     try {
@@ -163,18 +164,25 @@ function exportSubcommand(file, version, options) {
       console.error(chalk.yellow('  (manifest.json missing from archive — skipping --with-manifest)'));
       return;
     }
-    const projected = {
+    const projected: Record<string, any> = {
       ...manifest,
       document: {
         ...(manifest.document || {}),
         title: `${(manifest.document && manifest.document.title) || 'Untitled'} (${version})`,
         modified: new Date().toISOString().replace(/\.\d{3}/, ''),
-        derived_from: [
-          ...((manifest.document && manifest.document.derived_from) || []),
-          { source: path.basename(file), version },
-        ],
+        version,
       },
     };
+    // A historical export is a version of the same document, not a fork.
+    // Retain its provenance, but never carry proof of a different revision.
+    if (projected.document.content_id) {
+      const algorithm = projected.document.content_id.split(':')[0];
+      projected.document.content_id = algorithm + ':' + digestHex(algorithm, Buffer.from(content, 'utf-8'));
+    }
+    if (projected.security) {
+      const { signature, signatures, integrity, ...permissions } = projected.security;
+      projected.security = permissions;
+    }
     const manifestPath = `${outPath}.manifest.json`;
     fs.writeFileSync(manifestPath, JSON.stringify(projected, null, 2), 'utf-8');
     console.log(chalk.green(`✓ wrote ${path.basename(manifestPath)}`));
@@ -206,11 +214,16 @@ function createSubcommand(file, options) {
     console.error(chalk.red('--version is required (the version label this snapshot will receive)'));
     process.exit(1);
   }
-  const { filePath, zip } = loadArchive(file, true);
+  if (newVersion.includes('/') || !validArchivePath(`history/snapshots/deltas/v${newVersion}.patch`)) {
+    throw new Error('The version label must fit in a single archive filename.');
+  }
+  const { filePath, zip, manifest } = loadArchive(file, true);
   const index = loadIndex(zip);
-  const docContent = readEntryText(zip, 'document.md');
+  if (index && findChainOf(index, newVersion)) throw new Error(`Snapshot already exists: ${newVersion}`);
+  const entryPoint = manifest?.content?.entry_point || 'document.md';
+  const docContent = readEntryText(zip, entryPoint);
   if (docContent == null) {
-    console.error(chalk.red("archive missing 'document.md' — nothing to snapshot"));
+    console.error(chalk.red(`archive missing '${entryPoint}' — nothing to snapshot`));
     process.exit(1);
   }
 
@@ -224,13 +237,16 @@ function createSubcommand(file, options) {
     };
     zip.addFile(basePath, Buffer.from(docContent, 'utf-8'));
     zip.addFile(INDEX_PATH, Buffer.from(JSON.stringify(newIndex, null, 2), 'utf-8'));
-    zip.writeZip(filePath);
+    fs.writeFileSync(filePath, archiveBytes(zip));
     console.log(chalk.green(`✓ seeded base chain at ${newVersion} → ${basePath}`));
     return;
   }
 
   // Subsequent snapshot: reconstruct parent and diff against current document.
   const parentVersion = options.parent || pickLatestVersion(index);
+  if (parentVersion.includes('/') || !validArchivePath(`history/snapshots/base/v${parentVersion}.md`)) {
+    throw new Error('Invalid parent version label.');
+  }
   let parentContent;
   try {
     parentContent = reconstruct(zip, index, parentVersion);
@@ -282,7 +298,7 @@ function createSubcommand(file, options) {
   // Re-write index — AdmZip's addFile replaces if present.
   zip.deleteFile(INDEX_PATH);
   zip.addFile(INDEX_PATH, Buffer.from(JSON.stringify(updatedIndex, null, 2), 'utf-8'));
-  zip.writeZip(filePath);
+  fs.writeFileSync(filePath, archiveBytes(zip));
 
   const verdict = startNew ? chalk.yellow('new chain') : chalk.green('appended');
   console.log(`✓ snapshot ${newVersion} ${verdict} (parent ${parentVersion}; patch ${patch.length} B)`);

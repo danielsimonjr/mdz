@@ -10,7 +10,11 @@
  * doesn't need.
  */
 
-import { unzipSync, zipSync } from "fflate";
+import { unzipSync, Zip, ZipDeflate } from "fflate";
+import { manifestErrors } from "@mdz-format/validation";
+import {
+  archiveErrors, byHashDigest, contentFiles, digestHex, orderedMembers, parseManifest, validArchivePath,
+} from "@mdz-format/validation/archive";
 
 /**
  * Minimal filesystem surface the open / save path needs. Three calls;
@@ -42,7 +46,60 @@ export interface SavePayload {
 }
 
 const enc = new TextEncoder();
-const dec = new TextDecoder("utf-8");
+const dec = new TextDecoder("utf-8", { fatal: true });
+const markdown = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/** fflate flattens duplicate names into a plain object. Validate before that step. */
+function unpack(bytes: Uint8Array, deferred?: Map<string, number>) {
+  const seen = new Set<string>();
+  return unzipSync(bytes, { filter: ({ name, originalSize }) => {
+    if (!validArchivePath(name) || name === "__proto__") throw new Error(`Invalid archive path: ${name}`);
+    if (seen.has(name)) throw new Error(`Duplicate archive path: ${name}`);
+    seen.add(name);
+    if (deferred && /^assets\/.+\.(mp4|webm)$/i.test(name)) {
+      deferred.set(name, originalSize);
+      return false;
+    }
+    return true;
+  } });
+}
+
+function schemaErrors(manifest: Record<string, unknown>): string[] {
+  if (/^1\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?$/.test(String(manifest.mdz_version))) return [];
+  return manifestErrors(manifest);
+}
+
+function members(entries: ReadonlyMap<string, Uint8Array>) {
+  return Array.from(entries, ([name, bytes]) => ({ name, size: bytes.byteLength }));
+}
+
+/** Explicitly stream the sorted members. zipSync's object keys would put
+ * integer-like filenames ahead of manifest.json, violating §10.2. */
+export function zipOrdered(manifest: Record<string, unknown>, entries: ReadonlyMap<string, Uint8Array>): Uint8Array {
+  const ordered = orderedMembers(manifest, members(entries));
+  const errors = archiveErrors(manifest, ordered);
+  if (errors.length) throw new ArchiveSaveError(errors.join("; "));
+  const chunks: Uint8Array[] = [];
+  const zip = new Zip((error, chunk) => {
+    if (error) throw new ArchiveSaveError(error.message);
+    chunks.push(chunk);
+  });
+  for (const { name } of ordered) {
+    if (name === "__proto__") throw new ArchiveSaveError(`Unsupported archive path: ${name}`);
+    const digest = byHashDigest(name);
+    if (digest) {
+      const [algorithm, expected] = digest.split(":");
+      if (digestHex(algorithm, entries.get(name)!) !== expected) {
+        throw new ArchiveSaveError(`Content-addressed file mismatch: ${name}`);
+      }
+    }
+    const file = new ZipDeflate(name);
+    zip.add(file);
+    file.push(entries.get(name)!, true);
+  }
+  zip.end();
+  return Buffer.concat(chunks);
+}
 
 /**
  * Open an MDZ archive at `path`. Returns parsed manifest + raw entry
@@ -56,7 +113,7 @@ export async function openArchive(path: string, fs: FsLike, videos?: DeferredVid
   const bytes = await fs.readFile(path);
   let raw: Record<string, Uint8Array>;
   try {
-    raw = videos ? videos.open(bytes) : unzipSync(bytes);
+    raw = videos ? videos.open(bytes) : unpack(bytes);
   } catch (e) {
     throw new ArchiveOpenError(
       `Not a valid ZIP archive (${(e as Error).message})`,
@@ -69,7 +126,7 @@ export async function openArchive(path: string, fs: FsLike, videos?: DeferredVid
   }
   let manifest: Record<string, unknown>;
   try {
-    manifest = JSON.parse(dec.decode(manifestBytes)) as Record<string, unknown>;
+    manifest = parseManifest(manifestBytes);
   } catch (e) {
     throw new ArchiveOpenError(
       `manifest.json is not valid JSON: ${(e as Error).message}`,
@@ -78,19 +135,24 @@ export async function openArchive(path: string, fs: FsLike, videos?: DeferredVid
   if ("mdx_version" in manifest && "mdz_version" in manifest) {
     throw new ArchiveOpenError("Manifest contains conflicting version fields.");
   }
+  const { mdx_version, ...canonical } = manifest;
+  if (mdx_version !== undefined) canonical.mdz_version = mdx_version;
+  const issues = schemaErrors(canonical);
+  if (issues.length) throw new ArchiveOpenError("Invalid manifest: " + issues.join("; "));
+  const all = members(entries);
+  for (const [name, size] of videos?.sizes ?? []) all.push({ name, size });
+  // Editors may repair non-streaming archives. Reorder on write.
+  const errors = archiveErrors(canonical, all, false);
+  if (errors.length) throw new ArchiveOpenError(errors.join("; "));
   const entryPoint = readManifestEntryPoint(manifest);
-  const contentBytes = entries.get(entryPoint);
-  if (!contentBytes) {
-    throw new ArchiveOpenError(
-      `Archive is missing entry_point "${entryPoint}"`,
-    );
+  try {
+    for (const file of contentFiles(canonical)) {
+      if (file.path !== entryPoint) markdown.decode(entries.get(file.path));
+    }
+    return { path, manifest, entries, content: markdown.decode(entries.get(entryPoint)) };
+  } catch {
+    throw new ArchiveOpenError("Invalid UTF-8 content in archive");
   }
-  return {
-    path,
-    manifest,
-    entries,
-    content: dec.decode(contentBytes),
-  };
 }
 
 export function isLegacyArchive(archive: Pick<OpenedArchive, "path" | "manifest">): boolean {
@@ -131,9 +193,8 @@ function protectedSource(manifest: Record<string, unknown>, entries?: ReadonlyMa
 
 /**
  * Save a new MDZ archive to `path` from a manifest + content + asset
- * payload. Spec §10.2 mandates `manifest.json` is the FIRST entry in
- * the ZIP for streaming-friendly EOCD prefetch — `fflate` preserves
- * insertion order, so we add manifest first.
+ * payload. Keep unedited entries from the source, including custom locale
+ * files, variants, styles, chapters, and independently persisted replies.
  */
 export async function saveArchive(
   path: string,
@@ -162,25 +223,46 @@ export async function saveArchive(
   if (payload.assets?.get("annotations/annotations.json") !== previous?.entries.get("annotations/annotations.json")) {
     assertCanonicalAnnotations(payload.assets);
   }
-  const entryPoint = readManifestEntryPoint(payload.manifest);
-  const out: Record<string, Uint8Array> = {};
-  // manifest.json first — spec §10.2 normative ordering.
+  const source = previous ?? destination;
+  if (source && protectedSource(source.manifest)) {
+    throw new ArchiveSaveError("Editing could invalidate a signature or manifest checksum. Reissue the document in its authoring tool.");
+  }
   const { mdx_version, ...manifest } = payload.manifest;
   manifest.mdz_version ??= mdx_version ?? "2.0.0";
-  out["manifest.json"] = enc.encode(JSON.stringify(manifest, null, 2));
-  out[entryPoint] = enc.encode(payload.content);
+  const entryPoint = readManifestEntryPoint(manifest);
+  if (entryPoint === "manifest.json") throw new ArchiveSaveError("Reserved entry_point: manifest.json");
+  const content = enc.encode(payload.content);
+  const document = manifest.document as { content_id?: string } | undefined;
+  if (document?.content_id) {
+    const algorithm = document.content_id.split(":")[0];
+    manifest.document = { ...document, content_id: algorithm + ":" + digestHex(algorithm, content) };
+  }
+  const issues = schemaErrors(manifest);
+  if (issues.length) throw new ArchiveSaveError("Invalid manifest: " + issues.join("; "));
+  const out = new Map<string, Uint8Array>();
+  for (const [name, bytes] of source?.entries ?? []) {
+    if (name.startsWith("assets/") && payload.assets !== undefined) continue;
+    out.set(name, bytes);
+  }
+  out.set("manifest.json", enc.encode(JSON.stringify(manifest, null, 2)));
+  out.set(entryPoint, content);
   for (const [assetPath, bytes] of payload.assets ?? []) {
     if (assetPath === "manifest.json" || assetPath === entryPoint) {
-      // Defensive: refuse to clobber the canonical entries via the
-      // asset map. A caller misroute would otherwise silently
-      // overwrite manifest.json with arbitrary bytes.
-      throw new ArchiveSaveError(
-        `Asset path "${assetPath}" collides with reserved canonical entry`,
-      );
+      throw new ArchiveSaveError(`Asset path "${assetPath}" collides with reserved canonical entry`);
     }
-    out[assetPath] = bytes;
+    if (out.has(assetPath) && (assetPath.startsWith("annotations/") || assetPath === "security/signatures.json")) {
+      continue; // Replies are persisted independently. Preserve their original bytes.
+    }
+    out.set(assetPath, bytes);
   }
-  const zipped = zipSync(out);
+  for (const file of contentFiles(manifest)) {
+    try {
+      markdown.decode(out.get(file.path));
+    } catch {
+      throw new ArchiveSaveError(`Invalid UTF-8 content: ${file.path}`);
+    }
+  }
+  const zipped = zipOrdered(manifest, out);
   await fs.writeFile(path, zipped, converting);
 }
 
@@ -249,11 +331,7 @@ export class DeferredVideos {
 
   open(source: Uint8Array) {
     this.sizes.clear();
-    const entries = unzipSync(source, { filter: ({name, originalSize}) => {
-      if (!/^assets\/.+\.(mp4|webm)$/i.test(name)) return true;
-      this.sizes.set(name, originalSize);
-      return false;
-    }});
+    const entries = unpack(source, this.sizes);
     this.#source = this.sizes.size ? source : undefined;
     return entries;
   }

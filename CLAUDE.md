@@ -14,12 +14,12 @@ underlying ROADMAP entries honest.
 
 
 
-MDZ (**Markdown Zipped Container**) is a draft specification for an open file
+MDZ (**Markdown Zipped Container**) is a candidate specification for an open file
 format for **executable scientific papers** — one signed ZIP archive carrying
 the manuscript, executable code cells, data, figures, citations, and
 cryptographic provenance chain. The narrowing to "executable scientific
 papers" happened 2026-04-24 per `docs/POSITIONING.md`; previously the format
-was pitched as general-purpose. Current spec version is v2.0.0 (draft).
+was pitched as general-purpose. Current spec version is v2.0.0-rc.1.
 
 Writers use `.mdz` and `mdz_version`. Readers follow `spec/compatibility.md`.
 
@@ -32,7 +32,7 @@ mdz/
 ├── spec/
 │   ├── MDZ_FORMAT_SPECIFICATION.md                 # v1.0 formal spec
 │   ├── MDZ_FORMAT_SPECIFICATION_v1.1.md            # v1.1 alignment
-│   ├── MDZ_FORMAT_SPECIFICATION_v2.0.md            # v2.0 draft (current)
+│   ├── MDZ_FORMAT_SPECIFICATION_v2.0.md            # v2.0 release candidate
 │   ├── manifest.schema.json                        # v1.1 JSON Schema
 │   ├── manifest-v2.schema.json                     # v2.0 JSON Schema
 │   ├── grammar/                                    # Phase 1 formal grammar
@@ -221,7 +221,7 @@ python mdz_format.py
 ### TypeScript
 ```bash
 # Type check
-tsc implementations/typescript/mdz_format.ts --noEmit --target es2020 --moduleResolution node --skipLibCheck
+cd implementations/typescript && bun run typecheck
 
 # Compile
 tsc implementations/typescript/mdz_format.ts --target es2020 --module esnext

@@ -6,9 +6,10 @@ Each opens a local ZIP, reads `manifest.json` and returns the format version,
 entry point and UTF-8 Markdown. Run this file I/O off the UI thread on mobile.
 
 The readers accept one version key, either `mdz_version` or the legacy
-`mdx_version`. They use `content.entry_point`, defaulting to `document.md`
-when the field is absent. Entry points must be relative archive paths with
-no empty, dot or parent components, backslashes, colons or NULs.
+`mdx_version`. They support versions 1.x and 2.0.x. Version 2.0 requires an
+explicit content entry point. Only legacy v1 archives may default to
+`document.md`. ZIP names and the entry point follow the relative path rules
+in [§2.3](../spec/MDZ_FORMAT_SPECIFICATION_v2.0.md#23-path-conventions).
 
 Limits are 10,000 ZIP entries, 1 MiB of decoded manifest bytes and 16 MiB of
 decoded Markdown bytes. The readers reject duplicate ZIP names, count bytes

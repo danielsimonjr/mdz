@@ -3,6 +3,7 @@
   "version": "1.1.0",
   "description": "Reference TypeScript implementation of the MDZ (Markdown Zipped Container) format",
   "type": "module",
+  "engines": { "node": ">=22" },
   "main": "mdz_format.ts",
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -10,6 +11,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@mdz-format/validation": "0.1.0",
     "chevrotain": "^11.0.3",
     "jszip": "^3.10.1"
   },

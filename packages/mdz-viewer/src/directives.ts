@@ -29,6 +29,9 @@
  */
 
 import { marked } from "marked";
+import { digestHex, validArchivePath } from "@mdz-format/validation/archive";
+import type { ContentConfig } from "./manifest-types.js";
+import { markdownBlocks, shieldCode } from "./literals.js";
 import { renderCslEntry, formatInlineCitation, type CslEntry } from "./references.js";
 import { escapeHtml } from "./escape.js";
 
@@ -49,6 +52,8 @@ export interface DirectiveOptions {
    * a labeled "include not resolved" Div, NOT silently dropped.
    */
   archiveEntries?: ReadonlyMap<string, Uint8Array>;
+  includes?: ContentConfig["includes"];
+  fragmentScheme?: string;
   /**
    * BCP-47 language tag used to localize labeled-directive prefixes
    * (`Figure 1` / `Figura 1` / `图 1` / …). Looked up against
@@ -228,48 +233,123 @@ export function processDirectives(md: string, opts: DirectiveOptions): string {
   // document (after transclusion) is what subsequent stages see.
   // Cycle detection via the `seen` path set; depth-bounded by
   // MAX_INCLUDE_DEPTH so a malformed archive can't recurse forever.
-  const resolved = resolveIncludes(md, opts.archiveEntries ?? new Map(), 0, new Set());
+  const resolved = resolveIncludes(md, opts, 0, new Set());
 
   // Resolve the localized label table for this document.
   const labelTable = resolveLabels(opts.language);
 
-  // Re-run the id + citation collection on the post-include text so
-  // labels/citations from included files are numbered correctly.
-  const { labels, citationOrder } = collect(resolved, labelTable);
+  const { masked, mask, restore } = shieldCode(resolved, true);
   const style = opts.citationStyle ?? "chicago-author-date";
 
   // Stage 1 — multi-line block substitutions for cells + outputs.
-  let staged = resolved.replace(CELL_BLOCK, (_, attrs, _fence, lang, source) =>
-    renderCellBlock(attrs, lang, source),
+  let staged = masked.replace(CELL_BLOCK, (_, attrs, _fence, lang, source) =>
+    mask(renderCellBlock(attrs, lang, restore(source))),
   );
   staged = staged.replace(OUTPUT_BLOCK_FENCED, (_, attrs, _fence, lang, body) =>
-    renderOutputBlock(attrs, lang, body),
+    mask(renderOutputBlock(attrs, lang, restore(body))),
   );
   staged = staged.replace(OUTPUT_IMAGE_LINE, (_, attrs) =>
     renderOutputImage(attrs),
   );
 
+  const { labels, citationOrder } = collect(staged, labelTable);
+  // Parse single-paragraph footnotes before CommonMark consumes them as
+  // link definitions. Only replace references with a matching note.
+  const notes = new Map<string, string>();
+  staged = staged.replace(/^\[\^([\w-]+)\]:[ \t]+(.+)$/gm, (_, key, text) => {
+    notes.set(key, text);
+    return "";
+  });
+  const cited: string[] = [];
+  if (notes.size) {
+    staged = staged.replace(/\[\^([\w-]+)\]/g, (literal, key) => {
+      if (!notes.has(key)) return literal;
+      if (!cited.includes(key)) cited.push(key);
+      return `<sup><a href="#fn-${key}">${cited.indexOf(key) + 1}</a></sup>`;
+    });
+    const items = cited.map(key => `<li id="fn-${key}">${marked.parseInline(restore(notes.get(key)!))}</li>`);
+    if (items.length) staged += `\n\n<section aria-label="Footnotes"><ol>${items.join("")}</ol></section>`;
+  }
+  staged = staged.replace(/^([^\s\n][^\n]*)\n((?::[ \t]+[^\n]+(?:\n|$))+)/gm, (_, term, definitions) => {
+    const items = definitions.trimEnd().split("\n").map((line: string) =>
+      `<dd>${marked.parseInline(restore(line.slice(1).trim()))}</dd>`);
+    return `<dl><dt>${marked.parseInline(restore(term))}</dt>${items.join("")}</dl>\n\n`;
+  });
   // Stage 2 — line-by-line. Block directives (`::fig{}`,
   // `::bibliography`) replace whole lines. Inline directives (`::ref`,
   // `::cite`) are global-replaced inside each line.
   const out: string[] = [];
+  const containers: Array<{ tag: string; width: number }> = [];
   for (const line of staged.split("\n")) {
-    const media = /^::(video|audio)\[(.*?)\](?:\{(.*?)\})?\s*$/.exec(line);
+    const attrs = /^\{(:?[.#][^{}]*)\}\s*$/.exec(line);
+    if (attrs) {
+      // The renderer attaches this marker to the following Markdown block.
+      out.push("", `<div${blockAttrs(attrs[1], "mdz-attributes")}></div>`, "");
+      continue;
+    }
+    const container = /^(:{3,})(note|details|figure)?\{([^{}]*)\}\s*$/.exec(line);
+    if (container) {
+      const [, fence, kind, body] = container;
+      const tag = kind === "note" ? "aside" : kind ?? "div";
+      const type = kind === "note" ? "mdz-note" + classToken("mdz-note", pickAttr(body, "type")) : "";
+      const summary = kind === "details" ? `<summary>${escapeHtml(pickAttr(body, "summary") ?? "Details")}</summary>` : "";
+      const open = kind === "details" && /(?:^|\s)open(?:\s|$)/.test(body) ? " open" : "";
+      containers.push({ tag, width: fence.length });
+      out.push("", `<${tag}${blockAttrs(body, type)}${open}>${summary}`, "");
+      continue;
+    }
+    const close = /^(:{3,})\s*$/.exec(line);
+    if (close && containers.length && close[1].length >= containers[containers.length - 1].width) {
+      out.push("", `</${containers.pop()!.tag}>`, "");
+      continue;
+    }
+    const toc = /^::toc(?:\[.*?\])?(?:\{(.*?)\})?\s*$/.exec(line);
+    if (toc) {
+      const depth = Math.min(6, Number(pickAttr(toc[1] ?? "", "depth")) || 6);
+      const tag = /\bordered\b/.test(toc[1] ?? "") ? "ol" : "ul";
+      out.push("", `<nav class="mdz-toc" aria-label="Table of contents"><${tag} class="depth-${depth}"></${tag}></nav>`, "");
+      continue;
+    }
+    const media = /^::(video|audio|model|embed|data|figure|math|note|details)\[(.*?)\](?:\{(.*?)\})?\s*$/.exec(line);
     if (media) {
       const [, tag, body, attrs = ""] = media;
-      const src = pickAttr(body, "src");
-      const caption = pickAttr(attrs, "caption");
-      const poster = tag === "video" && pickAttr(attrs, "poster");
+      const src = pickAttr(attrs, "src") ?? pickAttr(body, "src");
+      const caption = pickAttr(attrs, "caption") ?? (pickAttr(body, "src") ? null : body);
+      const poster = pickAttr(attrs, "poster");
+      const alignment = blockAttrs(attrs);
+      if (tag === "math") {
+        const tex = escapeHtml(pickAttr(body, "tex") ?? body);
+        out.push(`<span role="math" aria-label="${tex}">${tex}</span>`);
+        continue;
+      }
+      if (tag === "note" || tag === "details") {
+        const summary = escapeHtml(pickAttr(attrs, "summary") ?? "Details");
+        out.push("", tag === "note" ? `<aside${alignment}>${escapeHtml(body)}</aside>` :
+          `<details${alignment}><summary>${summary}</summary>${escapeHtml(body)}</details>`, "");
+        continue;
+      }
       if (src) {
+        const url = escapeHtml(src);
+        const title = escapeHtml(caption || tag);
         const cover = poster ? ` poster="${escapeHtml(poster)}"` : "";
-        const label = caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : "";
-        out.push(`<figure><${tag} controls preload="none" src="${escapeHtml(src)}"${cover}></${tag}>${label}</figure>`);
+        let content: string;
+        if (tag === "video" || tag === "audio") {
+          content = `<${tag} controls preload="none" src="${url}"${cover}></${tag}>`;
+        } else if (tag === "figure") {
+          content = `<img src="${url}" alt="${escapeHtml(pickAttr(attrs, "alt") ?? body)}">`;
+        } else {
+          // Model, visualization and embed directives degrade to download links.
+          out.push("", `<figure${alignment}><a download href="${url}">${title}</a></figure>`, "");
+          continue;
+        }
+        const label = caption ? `<figcaption>${title}</figcaption>` : "";
+        out.push("", `<figure${alignment}>${content}${label}</figure>`, "");
         continue;
       }
     }
     const figMatch = FIG_LINE.exec(line);
     if (figMatch) {
-      out.push(renderLabeledOpener(figMatch[1] as LabeledKind, figMatch[2], labels, labelTable));
+      out.push("", renderLabeledOpener(figMatch[1] as LabeledKind, figMatch[2], labels, labelTable), "");
       continue;
     }
     if (BIBLIOGRAPHY_LINE.test(line)) {
@@ -282,19 +362,28 @@ export function processDirectives(md: string, opts: DirectiveOptions): string {
     );
     out.push(rewritten);
   }
-  return out.join("\n");
+  while (containers.length) out.push("", `</${containers.pop()!.tag}>`);
+  return restore(out.join("\n"));
+}
+
+/** Only carry inert attributes through to the sanitizer, never style or events. */
+function blockAttrs(body: string, initial = "") {
+  const classes = [initial];
+  let id = parseId(body);
+  for (const token of body.matchAll(/(?:^|\s):?([.#])([\w-]+)(?=\s|$)/g)) {
+    const value = token[2];
+    if (token[1] === "#") id = value;
+    else classes.push(/^(?:left|right|center|justify)$/.test(value) ? "align-" + value : value);
+  }
+  const classList = classes.filter(Boolean).join(" ");
+  return (classList ? ` class="${classList}"` : "") + (id ? ` id="${id}"` : "");
 }
 
 /**
  * Render the opening tag of a `::fig` / `::eq` / `::tab` block.
  *
- * The block CONTENT (the body of the figure / equation / table) is left
- * to subsequent markdown lines; the directive marker only sets up the
- * `<figure>` wrapper + `<figcaption>`. A closing `</figure>` is implicit
- * — markdown blocks cannot easily span the directive across multiple
- * paragraphs without raw-HTML wrappers, so v2.1 emits the wrapper and
- * relies on the next blank line to close. A future v2.2 could introduce
- * an explicit `:::` close form for nested cases.
+ * The final renderer appends the following block after parsing Markdown.
+ * Close each wrapper here so later sections stay outside the labeled block.
  */
 function renderLabeledOpener(
   kind: LabeledKind,
@@ -308,10 +397,10 @@ function renderLabeledOpener(
   // Use semantic <figure> for fig; <div role="math"> for eq; <figure> with
   // a class for tab (real <table> would require the caller to embed one).
   if (kind === "eq") {
-    return `<div id="${escapeHtml(id)}" class="mdz-eq" role="math" aria-label="${escapeHtml(label)}"><span class="mdz-label">${escapeHtml(label)}</span>`;
+    return `<div id="${escapeHtml(id)}" class="mdz-eq" role="math" aria-label="${escapeHtml(label)}"><span class="mdz-label">${escapeHtml(label)}</span></div>`;
   }
   const cls = kind === "fig" ? "mdz-fig" : "mdz-tab";
-  return `<figure id="${escapeHtml(id)}" class="${cls}" aria-labelledby="${escapeHtml(id)}-caption"><figcaption id="${escapeHtml(id)}-caption">${escapeHtml(label)}</figcaption>`;
+  return `<figure id="${escapeHtml(id)}" class="${cls}" aria-labelledby="${escapeHtml(id)}-caption"><figcaption id="${escapeHtml(id)}-caption">${escapeHtml(label)}</figcaption></figure>`;
 }
 
 /**
@@ -385,18 +474,6 @@ function renderBibliography(
 // ::include resolution
 // ---------------------------------------------------------------------------
 
-// Marked omits link definitions from the token list. Locate each raw block
-// in the normalized source so slicing preserves definitions and whitespace.
-function* markdownBlocks(source: string) {
-  let offset = 0;
-  for (const token of marked.lexer(source)) {
-    const start = source.indexOf(token.raw, offset);
-    if (start < 0) continue;
-    offset = start + token.raw.length;
-    yield { token, start, end: offset };
-  }
-}
-
 function selectSection(source: string, fragment: string): string | null {
   const wanted = fragment.replace(/^#/, "");
   if (!wanted) return null;
@@ -447,7 +524,7 @@ function selectSection(source: string, fragment: string): string | null {
  */
 function resolveIncludes(
   md: string,
-  entries: ReadonlyMap<string, Uint8Array>,
+  opts: DirectiveOptions,
   depth: number,
   seen: Set<string>,
 ): string {
@@ -474,7 +551,7 @@ function resolveIncludes(
       pickAttr(braceBody, "target") ??
       pickAttr(bracketBody, "target") ??
       pickAttr(braceBody, "path") ??
-      pickAttr(bracketBody, "path");
+      pickAttr(bracketBody, "path") ?? (bracketBody.includes("=") ? null : bracketBody.trim());
     if (!target) {
       out.push(renderIncludeMiss("missing target", bracketBody));
       continue;
@@ -508,19 +585,41 @@ function resolveIncludes(
       out.push(renderIncludeMiss(`include cycle detected: ${[...seen, target].join(" → ")}`, target));
       continue;
     }
-    const bytes = entries.get(target);
+    if (!validArchivePath(target) || target.endsWith("/") ||
+        (fragment && opts.fragmentScheme && opts.fragmentScheme !== "commonmark-slug")) {
+      out.push(renderIncludeMiss("invalid path or unsupported fragment scheme", target));
+      continue;
+    }
+    const bytes = opts.archiveEntries?.get(target);
     if (!bytes) {
       out.push(renderIncludeMiss(`target "${target}" not found in archive`, target));
       continue;
     }
-    const decoded = new TextDecoder("utf-8").decode(bytes);
+    // A pin always covers the whole file, including text outside the fragment.
+    const hashes = new Set<string>();
+    if (contentHash !== null) hashes.add(contentHash);
+    for (const include of opts.includes ?? []) {
+      if (include.target.split("#", 1)[0] === target && include.content_hash) hashes.add(include.content_hash);
+    }
+    const [hashValue] = hashes;
+    if (hashes.size > 1 || (hashes.size && !matchesPin(hashValue, bytes))) {
+      out.push(renderIncludeMiss("include hash verification failed", target));
+      continue;
+    }
+    let decoded;
+    try {
+      decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      out.push(renderIncludeMiss("invalid UTF-8", target));
+      continue;
+    }
     const selected = fragment === null ? decoded : selectSection(decoded, fragment);
     if (selected === null) {
       out.push(renderIncludeMiss(`fragment "${fragment}" not found in "${target}"`, target));
       continue;
     }
     const nestedSeen = new Set(seen).add(target);
-    const inlined = resolveIncludes(selected, entries, depth + 1, nestedSeen);
+    const inlined = resolveIncludes(selected, opts, depth + 1, nestedSeen);
     // Blank lines let marked parse Markdown inside the HTML wrapper.
     out.push(`<div class="mdz-include" aria-label="included from ${escapeHtml(target)}">`);
     out.push("", inlined, "");
@@ -529,15 +628,26 @@ function resolveIncludes(
   return out.join("\n");
 }
 
+function matchesPin(pin: string, bytes: Uint8Array) {
+  const [algorithm] = pin.split(":", 1);
+  return ["sha256", "sha512", "blake3"].includes(algorithm) &&
+    pin === algorithm + ":" + digestHex(algorithm, bytes);
+}
+
+function includeLink(target: string) {
+  const text = "[Included: " + escapeHtml(target) + "]";
+  return /^(?:https|mdz):\/\//i.test(target) ? `<a href="${escapeHtml(target)}">${text}</a>` : text;
+}
+
 function renderIncludeMiss(reason: string, target: string): string {
-  return `<div class="mdz-include mdz-include-missing" aria-label="include miss: ${escapeHtml(reason)}">[?include: ${escapeHtml(target)} — ${escapeHtml(reason)}]</div>`;
+  return `<div class="mdz-include mdz-include-missing" aria-label="include miss: ${escapeHtml(reason)}">${includeLink(target)} — ${escapeHtml(reason)}</div>`;
 }
 
 function renderExternalIncludePlaceholder(target: string, contentHash: string): string {
   // External includes need an async fetch the synchronous render path
   // can't perform. Emit a placeholder that a future hydration step
   // (or a build-time include resolver) can hook into.
-  return `<div class="mdz-include mdz-include-external mdz-include-pending" aria-label="external include pending fetch from ${escapeHtml(target)}">[external include: ${escapeHtml(target)} pinned to ${escapeHtml(contentHash)}]</div>`;
+  return `<div class="mdz-include mdz-include-external mdz-include-pending" aria-label="external include pending fetch from ${escapeHtml(target)}">${includeLink(target)} pinned to ${escapeHtml(contentHash)}</div>`;
 }
 
 // ---------------------------------------------------------------------------

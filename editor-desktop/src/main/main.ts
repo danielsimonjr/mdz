@@ -170,18 +170,12 @@ ipcMain.handle("archive:save", async (_e, path: string, payload: {
   assets?: Array<[string, Uint8Array]>;
 }) => {
   try {
-    const assetMap = new Map(payload.assets);
-    // Replies are persisted independently. Keep their exact bytes on subsequent saves.
+    const assetMap = payload.assets ? new Map(payload.assets) : undefined;
     const source = payload.sourcePath ?? currentRevision?.path ?? path;
     let previous;
     if (await nodeFs.exists(source)) {
-      previous = await openArchive(source, nodeFs, new DeferredVideos());
-      for (const [entry, data] of previous.entries) {
-        if (entry.startsWith("annotations/") || entry === "security/signatures.json" ||
-            entry.startsWith("history/") || entry === "references.json") {
-          assetMap.set(entry, data);
-        }
-      }
+      // When assets are omitted, preserve all original files, including videos.
+      previous = await openArchive(source, nodeFs, assetMap ? new DeferredVideos() : undefined);
     } else if (payload.sourcePath || currentRevision) {
       throw new ArchiveSaveError("The source archive is missing. Reopen it before saving.");
     }

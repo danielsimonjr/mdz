@@ -19,7 +19,7 @@ path = "src/lib.rs"
 zip = { version = "9.0", default-features = false, features = ["deflate"] }
 # JSON manifest parsing via serde.
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
 # Structured error handling.
 thiserror = "1.0"
 # Integrity crates — ONLY pulled when the `verify` feature is active, so

@@ -43,7 +43,11 @@ mdz --help
 mdz view document.mdz
 mdz v document.mdz -p 8080  # Custom port
 ```
-Opens the MDZ document in a web browser with full rendering.
+Opens a script-free Markdown preview on the loopback interface. The viewer
+uses the default locale, displays embedded images, and offers local assets
+as downloads. It displays raw HTML as text and never loads remote images.
+HTTP and HTTPS links require `security.permissions.allow_external_links` to
+be true.
 
 ### Extract - Extract Contents
 ```bash
@@ -89,14 +93,23 @@ Creates a new MDZ document with templates:
 mdz validate document.mdz
 mdz val document.mdz -v  # Verbose output
 ```
-Validates the MDZ document structure and manifest, checking for:
-- Required files (manifest.json, entry point)
-- Manifest schema compliance
-- Asset inventory correctness
-- Checksum verification
-- Common issues (backslashes, orphaned assets, etc.)
+The validator applies the v2.0 schema and checks archive paths, ZIP streaming
+order, UTF-8 entry points, locale and variant files, asset inventories and
+declared digests. It reports unlisted assets and missing recommended fields
+as warnings. Older archives use the v1 compatibility checks.
 
 Returns exit code 1 if validation fails (useful for CI/CD).
+
+### Verify archive integrity
+
+```bash
+mdz verify document.mdz --allow-unverified-signatures
+```
+
+The CLI checks content digests, the canonical v2.0 manifest checksum and
+signature-chain links. It cannot authenticate signature values or establish
+a signer's identity. Signed archives fail verification. The flag permits
+unsigned archives to succeed when the remaining checks pass.
 
 ## Building Executable
 

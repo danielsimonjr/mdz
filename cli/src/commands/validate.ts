@@ -8,7 +8,14 @@ import path from 'path';
 import chalk from 'chalk';
 import ora from 'ora';
 import AdmZip from 'adm-zip';
-import crypto from 'crypto';
+import { marked } from 'marked';
+import { builtinProfile, profileErrors } from '@mdz-format/validation/profiles';
+import { manifestErrors } from '@mdz-format/validation';
+import { legacyManifestErrors } from '@mdz-format/validation/legacy';
+import { historyGraphErrors } from '@mdz-format/validation/history';
+import { archiveErrors, assetFiles, byHashDigest, contentFiles, parseManifest, supportFiles } from '@mdz-format/validation/archive';
+import { localMembers } from '../lib/archive-output.js';
+import { verifyDigests } from './verify.js';
 import { buildReport as buildA11yReport } from '../lib/a11y.js';
 
 // Validation result types
@@ -66,219 +73,100 @@ class MDZValidator {
             return this.getResults();
         }
 
-        // 2. Check it's a valid ZIP file
+        // 2. Check the ZIP headers before reading or decoding any content.
+        let members;
         try {
             this.zip = new AdmZip(this.filePath);
             this.entries = this.zip.getEntries();
+            members = localMembers(this.entries);
         } catch (e) {
             this.addIssue(Level.ERROR, 'Not a valid ZIP archive', e.message);
             return this.getResults();
         }
 
-        const fileNames = this.entries.map(e => e.entryName);
-
-        // 3. Check required files
-        if (!fileNames.includes('manifest.json')) {
+        const manifestEntry = this.entries.find(e => e.entryName === 'manifest.json');
+        if (!manifestEntry) {
             this.addIssue(Level.ERROR, 'Missing required file: manifest.json');
+            return this.getResults();
         }
 
-        // 4. Parse and validate manifest
-        const manifestEntry = this.entries.find(e => e.entryName === 'manifest.json');
-        if (manifestEntry) {
-            try {
-                const manifestData = manifestEntry.getData().toString('utf8');
-                this.manifest = canonicalManifest(JSON.parse(manifestData));
-                this.validateManifest(fileNames);
-            } catch (e) {
-                this.addIssue(Level.ERROR, 'Invalid manifest.json', e.message);
-                return this.getResults();
+        let raw, bytes;
+        try {
+            bytes = manifestEntry.getData();
+            raw = parseManifest(bytes);
+            this.manifest = canonicalManifest(raw);
+        } catch (error) {
+            this.addIssue(Level.ERROR, 'Invalid manifest.json', error.message);
+            return this.getResults();
+        }
+
+        const legacy = /^1\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?$/.test(this.manifest.mdz_version);
+        const issues = legacy ? legacyManifestErrors(this.manifest) : manifestErrors(this.manifest);
+        for (const issue of issues) this.addIssue(Level.ERROR, `Invalid manifest.json: ${issue}`);
+        if (issues.length) return this.getResults();
+        const structural = archiveErrors(this.manifest, members, !legacy);
+        if (!legacy && !structural.length) {
+            const graphPath = this.manifest.history?.graph_file;
+            if (graphPath) {
+                try {
+                    const entry = this.entries.find(e => e.entryName === graphPath);
+                    const graph = parseManifest(entry.getData());
+                    for (const issue of historyGraphErrors(graph)) structural.push(`${graphPath}: ${issue}`);
+                } catch (error) {
+                    structural.push(`Invalid history graph ${graphPath}: ${error.message}`);
+                }
             }
         }
+        for (const issue of structural) this.addIssue(Level.ERROR, issue);
+        this.checkCommonIssues(members.map(m => m.name));
+        if (structural.length) return this.getResults();
 
-        // 5. Check entry point exists
-        const entryPoint = this.manifest?.content?.entry_point || 'document.md';
-        if (!fileNames.includes(entryPoint)) {
-            this.addIssue(Level.ERROR, `Entry point '${entryPoint}' not found in archive`);
-        } else {
-            this.validateMarkdownContent(entryPoint);
+        try {
+            for (const { path } of contentFiles(this.manifest)) this.validateMarkdownContent(path);
+            this.validateAssets();
+            const report = { passes: [], warnings: [], failures: [] };
+            verifyDigests(raw, bytes, this.entries, report);
+            for (const message of report.failures) this.addIssue(Level.ERROR, message);
+            for (const message of report.warnings) {
+                if (!message.startsWith('integrity.manifest_checksum not declared')) this.addIssue(Level.WARNING, message);
+            }
+        } catch (error) {
+            this.addIssue(Level.ERROR, `Cannot read archive content: ${error.message}`);
         }
-
-        // 6. Validate assets
-        this.validateAssets(fileNames);
-
-        // 7. Validate checksums if present
-        this.validateChecksums();
-
-        // 8. Check for common issues
-        this.checkCommonIssues(fileNames);
-
         return this.getResults();
     }
 
-    validateManifest(fileNames) {
-        const manifest = this.manifest;
-
-        // Required top-level fields
-        if (!manifest.mdz_version) {
-            this.addIssue(Level.ERROR, 'Missing required field: mdz_version');
-        } else if (!/^\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?$/.test(manifest.mdz_version)) {
-            this.addIssue(Level.WARNING, 'mdz_version should follow SemVer format', manifest.mdz_version);
-        }
-
-        // Document section
-        if (!manifest.document) {
-            this.addIssue(Level.ERROR, 'Missing required section: document');
-        } else {
-            const doc = manifest.document;
-
-            if (!doc.id) {
-                this.addIssue(Level.ERROR, 'Missing required field: document.id');
-            } else if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(doc.id)) {
-                this.addIssue(Level.WARNING, 'document.id should be a valid UUID v4', doc.id);
-            }
-
-            if (!doc.title) {
-                this.addIssue(Level.ERROR, 'Missing required field: document.title');
-            }
-
-            if (!doc.created) {
-                this.addIssue(Level.WARNING, 'Missing recommended field: document.created');
-            } else if (!this.isValidISO8601(doc.created)) {
-                this.addIssue(Level.WARNING, 'document.created should be ISO 8601 format', doc.created);
-            }
-
-            if (!doc.modified) {
-                this.addIssue(Level.WARNING, 'Missing recommended field: document.modified');
-            } else if (!this.isValidISO8601(doc.modified)) {
-                this.addIssue(Level.WARNING, 'document.modified should be ISO 8601 format', doc.modified);
-            }
-
-            if (!doc.version) {
-                this.addIssue(Level.INFO, 'Optional field document.version not set');
-            }
-
-            if (!doc.language) {
-                this.addIssue(Level.INFO, 'Optional field document.language not set');
-            }
-        }
-
-        // Content section
-        if (!manifest.content) {
-            this.addIssue(Level.ERROR, 'Missing required section: content');
-        } else {
-            if (!manifest.content.entry_point) {
-                this.addIssue(Level.INFO, 'content.entry_point not set, defaulting to document.md');
-            }
-        }
-    }
-
-    validateAssets(fileNames) {
-        const assets = this.manifest?.assets || {};
-        const categories = ['images', 'video', 'audio', 'models', 'documents', 'data', 'fonts', 'other'];
-
-        for (const category of categories) {
-            const categoryAssets = assets[category];
-            if (!categoryAssets || !Array.isArray(categoryAssets)) continue;
-
-            for (const asset of categoryAssets) {
-                if (!asset.path) {
-                    this.addIssue(Level.ERROR, `Asset in ${category} missing required field: path`);
-                    continue;
-                }
-
-                // Check asset exists in archive
-                if (!fileNames.includes(asset.path)) {
-                    this.addIssue(Level.ERROR, `Asset not found in archive: ${asset.path}`);
-                }
-
-                // Check path follows conventions
-                if (!asset.path.startsWith(`assets/${category}/`)) {
+    validateAssets() {
+        const manifestedPaths = new Set(supportFiles(this.manifest).map(file => file.path));
+        const digests = new Set<string>();
+        for (const { asset, category, kind } of assetFiles(this.manifest)) {
+            manifestedPaths.add(asset.path);
+            if (asset.content_hash) digests.add(asset.content_hash);
+            if (asset.checksum) digests.add(asset.checksum);
+            if (kind === 'asset') {
+                if (!asset.path.startsWith(`assets/${category}/`) && !asset.path.startsWith('assets/by-hash/')) {
                     this.addIssue(Level.WARNING, `Asset path should be under assets/${category}/`, asset.path);
                 }
-
-                // Check for required asset fields
-                if (!asset.mime_type) {
-                    this.addIssue(Level.WARNING, `Asset missing mime_type: ${asset.path}`);
-                }
-
-                if (asset.size_bytes === undefined) {
-                    this.addIssue(Level.INFO, `Asset missing size_bytes: ${asset.path}`);
-                }
-
-                // Verify size matches actual file
-                if (asset.size_bytes !== undefined) {
-                    const entry = this.entries.find(e => e.entryName === asset.path);
-                    if (entry && entry.header.size !== asset.size_bytes) {
-                        this.addIssue(Level.WARNING,
-                            `Asset size mismatch for ${asset.path}`,
-                            `Manifest: ${asset.size_bytes}, Actual: ${entry.header.size}`
-                        );
-                    }
-                }
-
-                // Check for alt_text on images
+                if (!asset.mime_type) this.addIssue(Level.WARNING, `Asset missing mime_type: ${asset.path}`);
+                if (asset.size_bytes === undefined) this.addIssue(Level.INFO, `Asset missing size_bytes: ${asset.path}`);
                 if (category === 'images' && !asset.alt_text) {
                     this.addIssue(Level.INFO, `Image missing alt_text: ${asset.path}`);
                 }
             }
-        }
-
-        // Check for orphaned assets (in archive but not manifest)
-        const manifestedPaths = new Set();
-        for (const category of categories) {
-            const categoryAssets = assets[category] || [];
-            for (const asset of categoryAssets) {
-                if (asset.path) manifestedPaths.add(asset.path);
+            if (asset.size_bytes !== undefined) {
+                const entry = this.zip.getEntry(asset.path);
+                if (entry && entry.header.size !== asset.size_bytes) {
+                    this.addIssue(Level.ERROR, `Asset size mismatch for ${asset.path}`,
+                        `Manifest: ${asset.size_bytes}, Actual: ${entry.header.size}`);
+                }
             }
         }
-
         for (const entry of this.entries) {
-            if (entry.entryName.startsWith('assets/') && !entry.isDirectory) {
-                if (!manifestedPaths.has(entry.entryName)) {
-                    this.addIssue(Level.WARNING, `Orphaned asset (not in manifest): ${entry.entryName}`);
-                }
-            }
-        }
-    }
-
-    validateChecksums() {
-        const assets = this.manifest?.assets || {};
-
-        for (const [category, assetList] of Object.entries(assets)) {
-            if (!Array.isArray(assetList)) continue;
-
-            for (const asset of assetList) {
-                if (!asset.checksum || !asset.path) continue;
-
-                const entry = this.entries.find(e => e.entryName === asset.path);
-                if (!entry) continue;
-
-                // Parse checksum format (algorithm:hash)
-                const [algorithm, expectedHash] = asset.checksum.split(':');
-                if (!algorithm || !expectedHash) {
-                    this.addIssue(Level.WARNING,
-                        `Invalid checksum format for ${asset.path}`,
-                        'Expected format: algorithm:hexdigest'
-                    );
-                    continue;
-                }
-
-                try {
-                    const data = entry.getData();
-                    const actualHash = crypto.createHash(algorithm).update(data).digest('hex');
-
-                    if (actualHash !== expectedHash) {
-                        this.addIssue(Level.ERROR,
-                            `Checksum mismatch for ${asset.path}`,
-                            `Expected: ${expectedHash}, Actual: ${actualHash}`
-                        );
-                    }
-                } catch (e) {
-                    this.addIssue(Level.WARNING,
-                        `Cannot verify checksum for ${asset.path}`,
-                        e.message
-                    );
-                }
+            if (entry.entryName.startsWith('assets/') && !entry.isDirectory && !manifestedPaths.has(entry.entryName)) {
+                // verifyDigests checks both copies against the same digest.
+                const digest = byHashDigest(entry.entryName);
+                if (digest && digests.has(digest)) continue;
+                this.addIssue(Level.WARNING, `Orphaned asset (not in manifest): ${entry.entryName}`);
             }
         }
     }
@@ -287,38 +175,32 @@ class MDZValidator {
         const entry = this.entries.find(e => e.entryName === entryPoint);
         if (!entry) return;
 
-        const content = entry.getData().toString('utf8');
+        let content;
+        try {
+            content = new TextDecoder('utf-8', { fatal: true }).decode(entry.getData());
+        } catch (error) {
+            this.addIssue(Level.ERROR, `Cannot read UTF-8 content: ${entryPoint}`, error.message);
+            return;
+        }
 
-        // Check for broken asset references
-        const assetRefRegex = /!\[([^\]]*)\]\(([^)]+)\)|::(?:video|audio|model|data|embed)\[[^\]]*\]\{[^}]*src="([^"]+)"[^}]*\}/g;
-        let match;
-
-        while ((match = assetRefRegex.exec(content)) !== null) {
-            const assetPath = match[2] || match[3];
-            if (assetPath && !assetPath.startsWith('http://') && !assetPath.startsWith('https://')) {
-                const exists = this.entries.some(e => e.entryName === assetPath);
-                if (!exists) {
-                    this.addIssue(Level.ERROR, `Referenced asset not found: ${assetPath}`);
-                }
+        // Interpret Markdown first so code examples and cached output never
+        // become asset references, and image titles stay out of file paths.
+        const referenced = new Set<string>();
+        marked.walkTokens(marked.lexer(content), token => {
+            if (token.type === 'image') referenced.add(token.href);
+            if (token.type !== 'text' || ("tokens" in token && token.tokens?.length)) return;
+            const directive = /^\s*::(?:video|audio|model|data|embed)\[[^\]\n]*\]\{[^}\n]*?\bsrc=(["'])(.*?)\1/gm;
+            for (const match of token.raw.matchAll(directive)) referenced.add(match[2]);
+        });
+        for (const assetPath of referenced) {
+            if (!assetPath || /^https?:\/\//i.test(assetPath)) continue;
+            if (!this.entries.some(e => e.entryName === assetPath && !e.isDirectory)) {
+                this.addIssue(Level.ERROR, `Referenced asset not found: ${assetPath}`);
             }
         }
     }
 
     checkCommonIssues(fileNames) {
-        // Check for backslashes in paths (Windows artifact)
-        for (const fileName of fileNames) {
-            if (fileName.includes('\\')) {
-                this.addIssue(Level.ERROR, `Path contains backslash: ${fileName}`, 'All paths must use forward slashes');
-            }
-        }
-
-        // Check for very long paths
-        for (const fileName of fileNames) {
-            if (fileName.length > 255) {
-                this.addIssue(Level.WARNING, `Path exceeds 255 characters: ${fileName.substring(0, 50)}...`);
-            }
-        }
-
         // Check for hidden/system files
         for (const fileName of fileNames) {
             if (fileName.startsWith('.') || fileName.includes('/.')) {
@@ -340,11 +222,6 @@ class MDZValidator {
         }
     }
 
-    isValidISO8601(dateString) {
-        const iso8601Regex = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?$/;
-        return iso8601Regex.test(dateString) && !isNaN(Date.parse(dateString));
-    }
-
     /**
      * Resolve a dotted path against `this.manifest`. Returns `undefined`
      * if any segment is missing. Used by validateProfile() to check the
@@ -354,7 +231,7 @@ class MDZValidator {
         const segments = dottedPath.split('.');
         let cur = this.manifest;
         for (const seg of segments) {
-            if (cur == null || typeof cur !== 'object') return undefined;
+            if (cur == null || typeof cur !== 'object' || !Object.hasOwn(cur, seg)) return undefined;
             cur = cur[seg];
         }
         return cur;
@@ -371,10 +248,10 @@ class MDZValidator {
      * `scientific-paper`, `api-reference`. Pass `path/to/profile.json`
      * for a custom profile.
      */
-    validateProfile(profileSpec) {
-        const profile = this.loadProfile(profileSpec);
-        if (!profile) {
-            this.addIssue(Level.ERROR, `Profile not found: ${profileSpec}`);
+    validateProfile(profile) {
+        const issues = profileErrors(profile);
+        if (issues.length) {
+            for (const issue of issues) this.addIssue(Level.ERROR, 'Invalid profile: ' + issue);
             return;
         }
         for (const field of profile.required_manifest_fields ?? []) {
@@ -394,7 +271,8 @@ class MDZValidator {
                 );
             }
         }
-        const declaredExtensions = (this.manifest?.content?.extensions ?? []);
+        const declaredExtensions = Array.isArray(this.manifest?.content?.extensions)
+            ? this.manifest.content.extensions : [];
         for (const ext of profile.required_extensions ?? []) {
             if (!declaredExtensions.includes(ext)) {
                 this.addIssue(
@@ -403,44 +281,33 @@ class MDZValidator {
                 );
             }
         }
-        this.addIssue(
-            Level.INFO,
-            `Validated against profile: ${profile.name} (${profile.id ?? 'no id'})`
-        );
+        for (const ext of profile.forbidden_extensions ?? []) {
+            if (declaredExtensions.includes(ext)) {
+                this.addIssue(Level.ERROR, `Profile '${profile.name}' forbids extension '${ext}'`);
+            }
+        }
+        for (const file of profile.required_files ?? []) {
+            if (!this.entries.some(entry => !entry.isDirectory && entry.entryName === file.path)) {
+                this.addIssue(Level.ERROR, `Profile '${profile.name}' requires file '${file.path}'`);
+            }
+        }
+        const partial = profile.required_sections?.length || profile.validation_rules?.length ||
+            Object.keys(profile.signature_requirements ?? {}).length;
+        if (partial) {
+            this.addIssue(Level.WARNING,
+                'Partial profile check covers fields, extensions and required file presence only. ' +
+                'Review sections, domain rules and signature requirements separately.');
+        }
+        this.addIssue(Level.INFO, `Validated against profile: ${profile.name} (${profile.id})`);
     }
 
-    /**
-     * Resolve a profile spec to a profile object. Accepts:
-     *   - Built-in profile name (`mdz-core`, `mdz-advanced`,
-     *     `scientific-paper-v1`, `api-reference-v1`).
-     *   - Filesystem path to a profile JSON.
-     */
+    // Resolve recognized URIs locally. A custom profile is an explicit file path.
     loadProfile(spec) {
-        // Map short profile names to their canonical filenames. Core is
-        // a strict SUBSET of Advanced — every Advanced-conformant doc is
-        // Core-conformant, but not vice-versa. Aliasing them to the same
-        // file is wrong: it would force Core users to declare advanced
-        // features (signatures, content-addressing) that Core doesn't
-        // require. Each name resolves to its own profile file.
-        const builtins = {
-            'core': 'mdz-core-v1.json',
-            'mdz-core': 'mdz-core-v1.json',
-            'mdz-core-v1': 'mdz-core-v1.json',
-            'advanced': 'mdz-advanced-v1.json',
-            'mdz-advanced': 'mdz-advanced-v1.json',
-            'mdz-advanced-v1': 'mdz-advanced-v1.json',
-            'scientific-paper': 'scientific-paper-v1.json',
-            'scientific-paper-v1': 'scientific-paper-v1.json',
-            'api-reference': 'api-reference-v1.json',
-            'api-reference-v1': 'api-reference-v1.json',
-        };
-        const repoRoot = path.resolve(__dirname, '..', '..', '..');
-        const candidate = builtins[spec]
-            ? path.join(repoRoot, 'spec', 'profiles', builtins[spec])
-            : path.resolve(spec);
-        if (!fs.existsSync(candidate)) return null;
+        const bundled = builtinProfile(spec);
+        if (bundled) return bundled;
+        if (/^[a-z][a-z0-9+.-]*:\/\//i.test(spec)) return null;
         try {
-            return JSON.parse(fs.readFileSync(candidate, 'utf8'));
+            return JSON.parse(fs.readFileSync(path.resolve(spec), 'utf8'));
         } catch {
             return null;
         }
@@ -485,7 +352,7 @@ async function validateCommand(file, options) {
         // when manifest parse failed — the structural-validation error
         // already explains why.
         if (profile && validator.manifest) {
-            validator.validateProfile(options.profile);
+            validator.validateProfile(profile);
         }
 
         // --a11y-report: write the WCAG sidecar JSON. Runs against the
@@ -592,41 +459,23 @@ async function validateCommand(file, options) {
     }
 }
 
-/**
- * Collect every markdown file the a11y report should scan: the primary
- * entry_point + each locale variant declared in `manifest.content.locales`.
- * Locale variants follow the spec convention `document.<lang>.md` when
- * the entry-point is `document.md`; for non-default entry-points we
- * splice the locale tag in before the extension (e.g. `paper.fr.md`).
- *
- * Returns an array of `{ path, locale, content }` records suitable for
- * passing to `buildA11yReport`.
- */
+/** Scan each canonical entry point once. Legacy locale arrays used inferred filenames. */
 function collectA11yScans(validator) {
-    const entryPoint = validator.manifest?.content?.entry_point || 'document.md';
-    const locales = Array.isArray(validator.manifest?.content?.locales)
-        ? validator.manifest.content.locales
-        : [];
-    const scans = [];
-
-    const primaryEntry = validator.entries.find((e) => e.entryName === entryPoint);
-    if (primaryEntry) {
-        scans.push({ path: entryPoint, locale: null, content: primaryEntry.getData().toString('utf-8') });
-    }
-
-    const dot = entryPoint.lastIndexOf('.');
-    const stem = dot >= 0 ? entryPoint.slice(0, dot) : entryPoint;
-    const ext = dot >= 0 ? entryPoint.slice(dot) : '';
-
-    for (const locale of locales) {
-        if (typeof locale !== 'string' || !locale) continue;
-        const localePath = `${stem}.${locale}${ext}`;
-        const localeEntry = validator.entries.find((e) => e.entryName === localePath);
-        if (localeEntry) {
-            scans.push({ path: localePath, locale, content: localeEntry.getData().toString('utf-8') });
+    const files = contentFiles(validator.manifest);
+    const oldLocales = validator.manifest?.content?.locales;
+    const primary = files[0].path;
+    if (Array.isArray(oldLocales) && typeof primary === 'string') {
+        const ext = path.posix.extname(primary);
+        const stem = primary.slice(0, primary.length - ext.length);
+        for (const locale of oldLocales) {
+            if (typeof locale === 'string' && locale) files.push({ path: `${stem}.${locale}${ext}`, locale });
         }
     }
-
+    const scans = [];
+    for (const file of files) {
+        const entry = validator.entries.find(e => e.entryName === file.path);
+        if (entry) scans.push({ ...file, content: entry.getData().toString('utf-8') });
+    }
     return scans;
 }
 

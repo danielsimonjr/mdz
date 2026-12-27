@@ -1,6 +1,6 @@
 # Decision: Content-addressing — keep or evolve?
 
-**Status:** Scoping. This decision is non-urgent — the v2.0 shipped shape
+**Status:** Scoping. This decision is non-urgent — the v2.0 candidate
 is working. Revisit before v3.0 cuts a breaking change.
 
 **Last reviewed:** 2026-04-24.
@@ -23,7 +23,7 @@ MDZ v2.0 §9.2–§9.4 defines:
 
 Both the TypeScript and Python reference implementations emit this
 shape. The Rust binding (Phase 4.1) verifies `content_hash` on demand.
-The Node verifier (`cli/src/commands/verify.js`) exercises it.
+The Bun verifier (`cli/src/commands/verify.ts`) exercises it.
 
 ## Open questions
 

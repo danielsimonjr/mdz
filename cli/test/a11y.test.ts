@@ -115,12 +115,18 @@ test('CLI --a11y-report: end-to-end against an in-memory archive', async () => {
       created: '2026-01-01T00:00:00Z',
       modified: '2026-01-01T00:00:00Z',
     },
-    content: { entry_point: 'document.md', locales: ['fr'] },
+    content: {
+      entry_point: 'document.md',
+      locales: { default: 'en', available: [
+        { tag: 'en', entry_point: 'document.md' },
+        { tag: 'fr', entry_point: 'fr/article.md' }
+      ] },
+    },
   };
-  const zip = new AdmZip();
+  const zip = new AdmZip({noSort: true});
   zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest)));
   zip.addFile('document.md', Buffer.from('# Title\n\n![](nope.png)\n'));
-  zip.addFile('document.fr.md', Buffer.from('# Titre\n\n[click here](https://x)\n'));
+  zip.addFile('fr/article.md', Buffer.from('# Titre\n\n[click here](https://x)\n'));
   zip.writeZip(archivePath);
 
   await validateCommand(archivePath, {

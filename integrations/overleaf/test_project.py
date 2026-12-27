@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -48,6 +49,11 @@ class ProjectTest(unittest.TestCase):
                 self.assertIn(b"Findings", archive.read("document.md"))
                 manifest = json.loads(archive.read("manifest.json"))
                 self.assertEqual(manifest["mdz_version"], "2.0.0")
+                self.assertEqual(archive.namelist()[:2], ["manifest.json", "document.md"])
+                self.assertEqual(manifest["document"]["content_id"],
+                                 "sha256:" + hashlib.sha256(archive.read("document.md")).hexdigest())
+                self.assertEqual(manifest["assets"]["images"][0]["content_hash"],
+                                 "sha256:" + hashlib.sha256(PNG).hexdigest())
                 self.assertEqual(manifest["document"]["title"], "Trial & Results")
                 self.assertEqual(manifest["document"]["authors"], [{"name": "A. Example"}])
 

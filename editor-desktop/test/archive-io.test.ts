@@ -316,3 +316,83 @@ describe("legacy desktop save boundaries", () => {
     expect((await openArchive("new.mdz", fs)).entries.get(name)).toEqual(raw);
   });
 });
+
+describe("v2 archive conformance", () => {
+  const manifest = {
+    ...MINIMAL_MANIFEST,
+    content: {
+      entry_point: "chapters/start.md",
+      locales: {
+        default: "en",
+        available: [{ tag: "en", entry_point: "chapters/start.md" }, { tag: "de", entry_point: "de/main.md" }],
+      },
+      variants: [{ id: "short", entry_point: "short.md" }],
+      additional_files: [{ path: "extra.md" }],
+    },
+  };
+
+  it("preserves supplementary files and restores streaming order on save", async () => {
+    const fs = new MemoryFs();
+    fs.seed("input.mdz", zipSync({
+      "assets/images/a.png": enc.encode("image"),
+      "assets/images/b.png": enc.encode("b"),
+      "assets/data/t.csv": enc.encode("a,b,c,d"),
+      "annotations/annotations.json": enc.encode('{"annotations":[]}'),
+      "styles/print.css": enc.encode("p {}"),
+      "styles/base.css": enc.encode("b {}"),
+      "short.md": enc.encode("Short"),
+      "chapters/start.md": enc.encode("Main"),
+      "de/main.md": enc.encode("Start"),
+      "extra.md": enc.encode("Bonus"),
+      "manifest.json": enc.encode(JSON.stringify(manifest)),
+    }));
+    const previous = await openArchive("input.mdz", fs);
+    await saveArchive("output.mdz", { manifest, content: "Updated" }, fs, previous);
+    const saved = await openArchive("output.mdz", fs);
+    expect(saved.content).toBe("Updated");
+    expect([...saved.entries.keys()]).toEqual([
+      "manifest.json", "chapters/start.md", "de/main.md", "short.md",
+      "styles/base.css", "styles/print.css", "annotations/annotations.json",
+      "assets/data/t.csv", "assets/images/b.png", "assets/images/a.png", "extra.md",
+    ]);
+    for (const [path, bytes] of previous.entries) {
+      if (path !== "chapters/start.md" && path !== "manifest.json") expect(saved.entries.get(path)).toEqual(bytes);
+    }
+  });
+
+  it("never writes an invalid manifest or drops a required translation", async () => {
+    const fs = new MemoryFs();
+    await expect(saveArchive("test.mdz", { manifest, content: "" }, fs)).rejects.toThrow(/de\/main.md/);
+    for (const invalid of [
+      { ...MINIMAL_MANIFEST, kernels: {} },
+      { ...MINIMAL_MANIFEST, content: {} },
+      { ...MINIMAL_MANIFEST, content: { entry_point: "manifest.json" } },
+      { ...MINIMAL_MANIFEST, content: { entry_point: "../out.md" } },
+    ]) {
+      await expect(saveArchive("test.mdz", { manifest: invalid, content: "Text" }, fs)).rejects.toThrow(ArchiveSaveError);
+    }
+    expect(fs.peek("test.mdz")).toBeUndefined();
+  });
+
+  it("rejects invalid UTF-8, duplicate JSON keys and unsafe member names", async () => {
+    const fs = new MemoryFs();
+    const malformed: Array<Record<string, Uint8Array>> = [
+      { "document.md": new Uint8Array([0xff]) },
+      { "manifest.json": enc.encode('{"key":1,"key":2}') },
+      { "assets/../x": enc.encode("asset") },
+    ];
+    for (const override of malformed) {
+      fs.seed("invalid.mdz", buildMdz(override));
+      await expect(openArchive("invalid.mdz", fs)).rejects.toThrow(ArchiveOpenError);
+    }
+  });
+
+  it("places even integer-named ZIP members after manifest.json", async () => {
+    const fs = new MemoryFs();
+    await saveArchive("test.mdz", {
+      manifest: MINIMAL_MANIFEST, content: "Content", assets: new Map([["123", enc.encode("X")]]),
+    }, fs);
+    const bytes = fs.peek("test.mdz")!;
+    expect(dec.decode(bytes.slice(30, 30 + "manifest.json".length))).toBe("manifest.json");
+  });
+});

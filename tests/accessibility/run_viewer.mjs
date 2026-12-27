@@ -30,7 +30,7 @@ const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH
 const failures = [];
 try {
   for (const {name, markdown, selector, manifest, rules = []} of fixtures) {
-    const zip = new AdmZip();
+    const zip = new AdmZip({ noSort: true });
     zip.addFile("manifest.json", Buffer.from(JSON.stringify(manifest ?? {
       mdz_version: "2.0.0",
       document: {title: name, language: "en", id: "00000000-0000-4000-8000-000000000001",

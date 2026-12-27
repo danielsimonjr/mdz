@@ -10,7 +10,10 @@ const video = "assets/video/clip.mp4";
 function fixture(hash?: string) {
   return zipSync({
     "manifest.json": enc.encode(JSON.stringify({
-      mdx_version: "2.0.0", document: { title: "Streaming" },
+      mdx_version: "2.0.0", document: {
+        id: "00000000-0000-4000-8000-000000000001", title: "Streaming",
+        created: "2026-01-01T00:00:00Z", modified: "2026-01-01T00:00:00Z",
+      },
       content: { entry_point: "document.md" },
       assets: { video: [{path: video, content_hash: hash}] },
     })),
@@ -55,21 +58,21 @@ it("reads the manuscript before loading a video and reuses its bytes", async () 
   expect(transferred()).toBe(total);
 });
 
-it("honors a declared SHA-512 digest and refuses an unsupported algorithm", async () => {
+it("honors a declared SHA-512 digest and rejects an incorrect BLAKE3 digest", async () => {
   const digest = await crypto.subtle.digest("SHA-512", new Uint8Array(300000));
   const hex = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
   serve(fixture("sha512:" + hex));
   const archive = await loadArchive(url, options);
   await archive.loadAsset!(video);
   expect(archive.entries.has(video)).toBe(true);
-  serve(fixture("unknown:" + hex));
-  const unsupported = await loadArchive(url, options);
-  await expect(unsupported.loadAsset!(video)).rejects.toThrow("Unsupported asset hash");
-  expect(unsupported.entries.has(video)).toBe(false);
+  serve(fixture("blake3:" + hex.slice(0, 64)));
+  const invalid = await loadArchive(url, options);
+  await expect(invalid.loadAsset!(video)).rejects.toThrow("hash mismatch");
+  expect(invalid.entries.has(video)).toBe(false);
 });
 
 it("does not publish bytes that fail their declared hash", async () => {
-  serve(fixture("sha256:bad"));
+  serve(fixture("sha256:" + "0".repeat(64)));
   const archive = await loadArchive(url, options);
   await expect(archive.loadAsset!(video)).rejects.toThrow("hash mismatch");
   expect(archive.entries.has(video)).toBe(false);

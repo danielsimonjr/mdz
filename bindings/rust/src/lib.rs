@@ -290,6 +290,24 @@ pub struct ContentConfig {
     /// Optional multi-locale bundle.
     #[serde(default)]
     pub locales: Option<ContentLocales>,
+    /// Alternate editions (v2.0 §17.3), independent of locale selection.
+    #[serde(default)]
+    pub variants: Vec<ContentVariant>,
+}
+
+/// A declared edition of the document.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ContentVariant {
+    /// Unique identifier within this archive.
+    pub id: String,
+    /// Archive-relative path to the Markdown for this edition.
+    pub entry_point: String,
+    /// Intended audience.
+    pub audience: Option<String>,
+    /// Display title.
+    pub title: Option<String>,
+    /// Longer description.
+    pub description: Option<String>,
 }
 
 /// Multi-locale content bundle (v2.0 §8).
@@ -325,6 +343,9 @@ pub struct SecurityConfig {
     /// Declared runtime permissions. These are metadata, not authorization.
     #[serde(default)]
     pub permissions: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Legacy v1.x single signature, retained as opaque metadata.
+    #[serde(default)]
+    pub signature: Option<serde_json::Value>,
     /// Multi-signature chain (v2.0 §16).
     #[serde(default)]
     pub signatures: Vec<SignatureEntry>,
@@ -333,8 +354,8 @@ pub struct SecurityConfig {
 /// Integrity hash over the manifest itself.
 #[derive(Debug, Clone, Deserialize)]
 pub struct IntegrityConfig {
-    /// Algorithm name (sha256, sha512, blake3).
-    pub algorithm: String,
+    /// Optional algorithm name. If present, must match the digest prefix.
+    pub algorithm: Option<String>,
     /// Hash of the manifest bytes in `<algo>:<hex>` form.
     #[serde(default)]
     pub manifest_checksum: Option<String>,
@@ -484,15 +505,21 @@ impl Archive {
         }
 
         let mut entries = std::collections::BTreeMap::new();
+        let mut names = std::collections::BTreeSet::new();
         let mut total_bytes: u64 = 0;
 
         for i in 0..zip.len() {
             let mut file = zip.by_index(i)?;
-            // Zip entries can be directories — skip those.
+            // Directory headers are optional, but still have to use safe names.
+            let raw_name = file.name()?.to_string();
+            if !names.insert(raw_name.strip_suffix('/').unwrap_or(&raw_name).to_owned()) {
+                return Err(Error::UnsafePath(raw_name));
+            }
             if file.is_dir() {
+                sanitize_archive_path(raw_name.strip_suffix('/').unwrap_or(&raw_name))
+                    .ok_or_else(|| Error::UnsafePath(raw_name.clone()))?;
                 continue;
             }
-            let raw_name = file.name()?.to_string();
             let clean = sanitize_archive_path(&raw_name)
                 .ok_or_else(|| Error::UnsafePath(raw_name.clone()))?;
 
@@ -537,8 +564,52 @@ impl Archive {
         let manifest: Manifest = serde_json::from_slice(&manifest_raw)
             .map_err(|e| Error::Manifest(format!("manifest.json parse error: {}", e)))?;
 
-        if manifest.mdz_version.trim().is_empty() {
-            return Err(Error::Manifest("empty mdz_version".into()));
+        reject_duplicate_keys(&manifest_raw)?;
+        let parts: Vec<_> = manifest.mdz_version.split('.').collect();
+        if parts.len() != 3
+            || !matches!(parts[0], "1" | "2")
+            || (parts[0] == "2" && parts[1] != "0")
+            || parts.iter().any(|part| {
+                part.is_empty() || (part.len() > 1 && part.starts_with('0'))
+                    || !part.bytes().all(|b| b.is_ascii_digit())
+            })
+        {
+            return Err(Error::Manifest("invalid or unsupported mdz_version".into()));
+        }
+
+        // A bare file cannot simultaneously be an implicit parent directory.
+        for name in entries.keys() {
+            for (i, _) in name.match_indices('/') {
+                if entries.contains_key(&name[..i]) {
+                    return Err(Error::UnsafePath(name.clone()));
+                }
+            }
+        }
+        let content = &manifest.content;
+        let mut paths = vec![&content.entry_point];
+        if let Some(locales) = &content.locales {
+            let mut tags = std::collections::BTreeSet::new();
+            for locale in &locales.available {
+                if !tags.insert(locale.tag.to_ascii_lowercase()) {
+                    return Err(Error::Manifest("duplicate locale tag".into()));
+                }
+                paths.push(&locale.entry_point);
+            }
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for variant in &content.variants {
+            if variant.id.is_empty() || !ids.insert(&variant.id) {
+                return Err(Error::Manifest("invalid or duplicate variant ID".into()));
+            }
+            paths.push(&variant.entry_point);
+        }
+        for path in paths {
+            if path == "manifest.json" || sanitize_archive_path(path).is_none() {
+                return Err(Error::UnsafePath(path.clone()));
+            }
+            if !entries.contains_key(path) {
+                return Err(ArchiveError::EntryNotFound(path.clone()).into());
+            }
         }
 
         Ok(Archive {
@@ -553,18 +624,8 @@ impl Archive {
         &self.manifest
     }
 
-    /// Raw bytes of the inflated `manifest.json` entry (for re-hashing
-    /// during integrity checks).
-    ///
-    /// **Invariant:** the returned slice is byte-identical to the
-    /// *inflated* `manifest.json` entry as produced by the ZIP inflater
-    /// at [`Archive::open`] time — NOT to any subrange of the caller's
-    /// input buffer (the manifest lives inside the ZIP, typically
-    /// DEFLATE-compressed). This is load-bearing for
-    /// [`Archive::verify_integrity`]: the spec defines the integrity
-    /// checksum over the uncompressed manifest bytes. A future
-    /// lazy-parse optimization MUST preserve this exact-bytes guarantee
-    /// or integrity-hash verification will silently drift.
+    /// Original inflated manifest bytes, including unmodeled fields.
+    /// Integrity checks parse these bytes before canonicalizing the manifest.
     pub fn manifest_bytes(&self) -> &[u8] {
         &self.manifest_raw
     }
@@ -601,7 +662,18 @@ impl Archive {
     ///    [`ArchiveError::EntryNotFound`] rather than silently serving
     ///    the wrong language).
     pub fn document_content(&self, preferred: &[&str]) -> Result<String, Error> {
-        let entry_point = self.resolve_entry_point(preferred)?;
+        self.markdown_at(self.resolve_entry_point(preferred)?)
+    }
+
+    /// Read a named edition declared by content.variants (§17.3).
+    pub fn variant_content(&self, id: &str) -> Result<String, Error> {
+        let variant = self.manifest.content.variants.iter()
+            .find(|v| v.id == id)
+            .ok_or_else(|| Error::Manifest(format!("unknown variant: {id}")))?;
+        self.markdown_at(variant.entry_point.clone())
+    }
+
+    fn markdown_at(&self, entry_point: String) -> Result<String, Error> {
         let bytes = self
             .entries
             .get(&entry_point)
@@ -622,7 +694,7 @@ impl Archive {
             locales
                 .available
                 .iter()
-                .find(|a| a.tag == tag)
+                .find(|a| a.tag.eq_ignore_ascii_case(tag))
                 .map(|a| a.entry_point.clone())
         };
         if let Some(ep) = preferred.iter().find_map(|p| find_tag(p)) {
@@ -644,10 +716,8 @@ impl Archive {
         })
     }
 
-    /// Verify `security.integrity.manifest_checksum` against the SHA-256 of
-    /// the manifest bytes. Returns `Ok(())` if verified, a descriptive
-    /// [`Error::Integrity`] otherwise, or `Ok(())` with no-op if no
-    /// checksum is declared.
+    /// Verify the declared hash of the JCS manifest, omitting only the
+    /// manifest_checksum property. An absent checksum is a no-op.
     ///
     /// Builds without the `verify` feature return [`Error::FeatureDisabled`]
     /// at runtime rather than failing to compile — keeps the public API
@@ -657,16 +727,26 @@ impl Archive {
         return Err(feature_disabled("verify_integrity"));
         #[cfg(feature = "verify")]
         {
-            let Some(declared) = self
-                .manifest
-                .security
-                .as_ref()
-                .and_then(|s| s.integrity.as_ref())
-                .and_then(|i| i.manifest_checksum.as_ref())
-            else {
+            let Some(integrity) = self.manifest.security.as_ref().and_then(|s| s.integrity.as_ref()) else {
                 return Ok(());
             };
-            check_hash("manifest_checksum", declared, &self.manifest_raw)
+            let Some(declared) = &integrity.manifest_checksum else {
+                return Ok(());
+            };
+            if integrity.algorithm.as_deref().is_some_and(|algorithm| {
+                declared.split_once(':').map(|(algo, _)| algo) != Some(algorithm)
+            }) {
+                return Err(IntegrityError::MalformedHashString(declared.clone()).into());
+            }
+            // Work from the original JSON to keep extensions and legacy keys.
+            let mut json: serde_json::Value = serde_json::from_slice(&self.manifest_raw)
+                .map_err(|e| Error::Manifest(e.to_string()))?;
+            json["security"]["integrity"].as_object_mut()
+                .ok_or_else(|| Error::Manifest("invalid security.integrity".into()))?
+                .remove("manifest_checksum");
+            let mut canonical = String::new();
+            write_jcs(&json, &mut canonical);
+            check_hash("manifest_checksum", declared, canonical.as_bytes())
         }
     }
 
@@ -690,12 +770,69 @@ impl Archive {
         }
     }
 
+    /// Check each declared asset hash, including localized and responsive
+    /// alternatives. If both hash aliases occur they must agree.
+    pub fn verify_asset_hashes(&self) -> Result<(), Error> {
+        #[cfg(not(feature = "verify"))]
+        return Err(feature_disabled("verify_asset_hashes"));
+        #[cfg(feature = "verify")]
+        {
+            for (path, bytes) in &self.entries {
+                if let Some(address) = path.strip_prefix("assets/by-hash/") {
+                    let Some((algorithm, file)) = address.split_once('/') else {
+                        return Err(Error::Manifest("invalid content-addressed path".into()));
+                    };
+                    if file.contains('/') || file.ends_with('.') {
+                        return Err(Error::Manifest("invalid content-addressed path".into()));
+                    }
+                    let digest = file.split_once('.').map_or(file, |(hash, _)| hash);
+                    check_hash("content_hash", &format!("{algorithm}:{digest}"), bytes)?;
+                }
+            }
+            let Some(assets) = self.manifest.extra.get("assets") else {
+                return Ok(());
+            };
+            let inventory = assets.as_object()
+                .ok_or_else(|| Error::Manifest("invalid asset inventory".into()))?;
+            for category in inventory.values() {
+                let items = category.as_array()
+                    .ok_or_else(|| Error::Manifest("invalid asset category".into()))?;
+                for asset in items {
+                    let alternatives = ["variants", "locales", "captions"].into_iter()
+                        .filter_map(|k| asset[k].as_array())
+                        .flatten();
+                    for item in std::iter::once(asset).chain(alternatives) {
+                        let path = item["path"].as_str()
+                            .ok_or_else(|| Error::Manifest("invalid asset path".into()))?;
+                        let bytes = self.entry(path)
+                            .ok_or_else(|| ArchiveError::EntryNotFound(path.into()))?;
+                        if let Some(size) = item.get("size_bytes") {
+                            if size.as_u64() != Some(bytes.len() as u64) {
+                                return Err(Error::Manifest(format!("size_bytes mismatch: {path}")));
+                            }
+                        }
+                        if item.get("content_hash").is_some()
+                            && item.get("checksum").is_some()
+                            && item["content_hash"] != item["checksum"]
+                        {
+                            return Err(Error::Manifest(format!("conflicting hashes: {path}")));
+                        }
+                        if let Some(hash) = item.get("content_hash").or_else(|| item.get("checksum")) {
+                            let declared = hash.as_str()
+                                .ok_or_else(|| Error::Manifest("invalid asset hash".into()))?;
+                            check_hash("content_hash", declared, bytes)?;
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+
     /// Check the structural integrity of the signature chain.
     ///
-    /// Asserts that for every entry after the first, `prev_signature` equals
-    /// `sha256(bytes(prev.signature))`. Does NOT cryptographically verify
-    /// signature bytes — that requires DID resolution + crypto primitives
-    /// and is Phase 3.2 work (same caveat as the Node reference verifier).
+    /// Verify the domain-separated links from §16.3.1. This checks chain
+    /// structure only. Signer identity and signature bytes require a verifier.
     ///
     /// Returns [`Error::FeatureDisabled`] when built without `verify`.
     pub fn verify_signature_chain(&self) -> Result<(), Error> {
@@ -707,6 +844,11 @@ impl Archive {
                 return Ok(());
             };
             let sigs = &security.signatures;
+            if security.signature.is_some() && !sigs.is_empty() {
+                return Err(IntegrityError::SignatureChain(
+                    "security.signature and security.signatures are mutually exclusive".into(),
+                ).into());
+            }
             // Root signer (signatures[0]) MUST NOT carry prev_signature — it
             // is the chain anchor. A present value means corruption, a
             // mid-chain entry placed as root, or a re-rooting attack.
@@ -723,7 +865,7 @@ impl Archive {
                 // graft-vulnerable — an attacker could lift entry[i-1]'s
                 // signature off a different document and the chain would
                 // still link. The Node verifier in
-                // `cli/src/commands/verify.js::sigChainPrevHashV2` is the
+                // `cli/src/commands/verify.ts::sigChainPrevHashV2` is the
                 // canonical reference; this mirror MUST stay in lockstep
                 // with it.
                 let expected = format!("sha256:{}", sig_chain_prev_hash_v2(&sigs[i - 1]));
@@ -765,30 +907,53 @@ fn feature_disabled(method: &'static str) -> Error {
     }
 }
 
-/// Reject `..` path segments, absolute paths, drive letters, NUL bytes.
-/// Returns canonicalized forward-slash form or `None` if unsafe.
+/// serde_json already checked the JSON grammar, but flattening extensions
+/// into a map would drop duplicate keys. Scan the original spelling of each
+/// member name and compare the decoded strings, as required by §9.6.
+fn reject_duplicate_keys(input: &[u8]) -> Result<(), Error> {
+    let mut objects = Vec::new();
+    let mut i = 0;
+    while let Some(byte) = input.get(i) {
+        match byte {
+            b'{' => objects.push(std::collections::BTreeSet::new()),
+            b'}' => {
+                objects.pop();
+            }
+            b'"' => {
+                let start = i;
+                i += 1;
+                while i < input.len() && input[i] != b'"' {
+                    i += if input[i] == b'\\' { 2 } else { 1 };
+                }
+                let end = i;
+                while input.get(i + 1).is_some_and(u8::is_ascii_whitespace) {
+                    i += 1;
+                }
+                if input.get(i + 1) == Some(&b':') {
+                    let key: String = serde_json::from_slice(&input[start..=end])
+                        .map_err(|e| Error::Manifest(e.to_string()))?;
+                    if objects.last_mut().is_some_and(|keys| !keys.insert(key)) {
+                        return Err(Error::Manifest("duplicate JSON key".into()));
+                    }
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
+/// §2.3 archive names are already canonical. Never alias a malformed name.
 fn sanitize_archive_path(raw: &str) -> Option<String> {
-    if raw.is_empty() || raw.contains('\0') {
+    if raw.chars().count() > 255
+        || raw.chars().any(char::is_control)
+        || raw.contains(['\0', '\\', '<', '>', ':', '"', '|', '?', '*'])
+        || raw.split('/').any(|part| part.is_empty() || part.ends_with([' ', '.']))
+    {
         return None;
     }
-    let norm = raw.replace('\\', "/");
-    if norm.starts_with('/') {
-        return None;
-    }
-    // Drive-letter check: `C:/...` or `C:\...` (already backslash-normalized).
-    let bytes = norm.as_bytes();
-    if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
-        return None;
-    }
-    if norm.split('/').any(|seg| seg == "..") {
-        return None;
-    }
-    Some(
-        norm.split('/')
-            .filter(|s| !s.is_empty() && *s != ".")
-            .collect::<Vec<_>>()
-            .join("/"),
-    )
+    Some(raw.to_owned())
 }
 
 #[cfg(feature = "verify")]
@@ -796,7 +961,15 @@ fn parse_hash(declared: &str) -> Result<(String, String), Error> {
     let (algo, expected) = declared
         .split_once(':')
         .ok_or_else(|| IntegrityError::MalformedHashString(declared.to_string()))?;
-    Ok((algo.to_ascii_lowercase(), expected.to_ascii_lowercase()))
+    let length = match algo {
+        "sha256" | "blake3" => 64,
+        "sha512" => 128,
+        _ => return Err(IntegrityError::UnsupportedAlgorithm(algo.into()).into()),
+    };
+    if expected.len() != length || !expected.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
+        return Err(IntegrityError::MalformedHashString(declared.into()).into());
+    }
+    Ok((algo.to_owned(), expected.to_owned()))
 }
 
 /// Parse `declared`, hash `bytes`, compare. Shared body of
@@ -825,14 +998,7 @@ fn hash_bytes(algo: &str, bytes: &[u8]) -> Result<String, Error> {
             hasher.update(bytes);
             Ok(hex::encode(hasher.finalize()))
         }
-        "blake3" => {
-            // blake3 returns a 32-byte hash by default; spec accepts
-            // both the default 256-bit and a longer XOF output. We
-            // emit the 256-bit variant — bytes -> 64-char hex — to
-            // match the sha256 output shape callers already handle.
-            let hash = blake3::hash(bytes);
-            Ok(hex::encode(hash.as_bytes()))
-        }
+        "blake3" => Ok(hex::encode(blake3::hash(bytes).as_bytes())),
         other => Err(IntegrityError::UnsupportedAlgorithm(other.to_string()).into()),
     }
 }
@@ -848,7 +1014,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 /// domain-separated, canonically-encoded previous entry. Returns the
 /// lowercase hex SHA-256 (without the `sha256:` prefix).
 ///
-/// Mirrors `sigChainPrevHashV2` in `cli/src/commands/verify.js`. The
+/// Mirrors `sigChainPrevHashV2` in `cli/src/commands/verify.ts`. The
 /// canonical form is: `b"mdz-sig-chain-v2|" || canonical_json` where
 /// `canonical_json` is `{"algorithm":"...","signature":"...","signer_did":"...","timestamp":"..."}`
 /// with keys in lexicographic order, no whitespace, missing fields
@@ -863,43 +1029,88 @@ fn sha256_hex(bytes: &[u8]) -> String {
 fn sig_chain_prev_hash_v2(prev: &SignatureEntry) -> String {
     let did = prev.signer.did.as_deref().unwrap_or("");
     let timestamp = prev.timestamp.as_deref().unwrap_or("");
-    // Hand-build the canonical JSON: keys lexicographic, fields are
-    // plain strings, no whitespace. Pulling in serde_json::to_string
-    // would re-order alphabetically anyway, but writing it by hand
-    // keeps parity with the JS reference impl byte-for-byte.
-    let canonical_json = format!(
-        r#"{{"algorithm":{},"signature":{},"signer_did":{},"timestamp":{}}}"#,
-        json_string(&prev.algorithm),
-        json_string(&prev.signature),
-        json_string(did),
-        json_string(timestamp),
-    );
-    let mut input = Vec::with_capacity(b"mdz-sig-chain-v2|".len() + canonical_json.len());
-    input.extend_from_slice(b"mdz-sig-chain-v2|");
-    input.extend_from_slice(canonical_json.as_bytes());
-    sha256_hex(&input)
+    let fields = serde_json::json!({
+        "algorithm": prev.algorithm,
+        "signature": prev.signature,
+        "signer_did": did,
+        "timestamp": timestamp,
+    });
+    let mut input = String::from("mdz-sig-chain-v2|");
+    write_jcs(&fields, &mut input);
+    sha256_hex(input.as_bytes())
 }
 
-/// Encode a string as a JSON string literal — escapes the six
-/// characters JSON requires (`"`, `\`, control 0x00-0x1F). Bypasses
-/// `serde_json` because we already do canonical key ordering inline.
+/// RFC 8785 §3.2. Serialize the original JSON tree, sorting property names by
+/// UTF-16 code units. serde_json emits the required string escapes, including
+/// the short backspace and form-feed escapes.
 #[cfg(feature = "verify")]
-fn json_string(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
+fn write_jcs(value: &serde_json::Value, out: &mut String) {
+    use serde_json::Value;
+    match value {
+        Value::Object(map) => {
+            let mut fields: Vec<_> = map.iter().collect();
+            fields.sort_unstable_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
+            out.push('{');
+            for (i, (key, field)) in fields.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&serde_json::to_string(key).expect("JSON string"));
+                out.push(':');
+                write_jcs(field, out);
+            }
+            out.push('}');
         }
+        Value::Array(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_jcs(item, out);
+            }
+            out.push(']');
+        }
+        Value::Number(number) => {
+            // JSON numbers use ECMAScript binary64 semantics. serde_json with
+            // float_roundtrip preserves the shortest round-tripping digits.
+            let n = number.as_f64().expect("finite JSON number");
+            if n == 0.0 {
+                out.push('0');
+                return;
+            }
+            if n.is_sign_negative() {
+                out.push('-');
+            }
+            let repr = serde_json::to_string(&n.abs()).expect("finite JSON number");
+            if let Some((base, exponent)) = repr.split_once('e') {
+                let exponent: i32 = exponent.parse().expect("decimal exponent");
+                // ECMAScript uses decimal notation for [1e-6, 1e21).
+                if (-6..21).contains(&exponent) {
+                    let digits = base.replace('.', "");
+                    let point = exponent + 1;
+                    if point <= 0 {
+                        out.push_str("0.");
+                        out.push_str(&"0".repeat((-point) as usize));
+                        out.push_str(&digits);
+                    } else if point as usize >= digits.len() {
+                        out.push_str(&digits);
+                        out.push_str(&"0".repeat(point as usize - digits.len()));
+                    } else {
+                        let (integer, fraction) = digits.split_at(point as usize);
+                        out.push_str(integer);
+                        out.push('.');
+                        out.push_str(fraction);
+                    }
+                } else {
+                    out.push_str(&format!("{base}e{exponent:+}"));
+                }
+            } else {
+                out.push_str(repr.strip_suffix(".0").unwrap_or(&repr));
+            }
+        }
+        _ => out.push_str(&value.to_string()),
     }
-    out.push('"');
-    out
 }
 
 // ---------------------------------------------------------------------------
@@ -937,20 +1148,32 @@ mod tests {
     }
 
     #[test]
-    fn sanitize_normalizes_backslashes() {
-        assert_eq!(
-            sanitize_archive_path("assets\\images\\fig.png").as_deref(),
-            Some("assets/images/fig.png")
-        );
+    fn reject_noncanonical_names() {
+        for name in ["assets\\images\\fig.png", "a/./x", "a//x", "a/b.", "x /z", "x:y", "?.md"] {
+            assert_eq!(sanitize_archive_path(name), None);
+        }
+        assert!(sanitize_archive_path(&"語".repeat(255)).is_some());
+        assert!(sanitize_archive_path(&"語".repeat(256)).is_none());
     }
 
     #[cfg(feature = "verify")]
     #[test]
-    fn parse_hash_splits_on_colon() {
-        assert_eq!(
-            parse_hash("sha256:abc123").unwrap(),
-            ("sha256".into(), "abc123".into())
-        );
+    fn parse_hash_checks_width_and_hex() {
+        let digest = "a".repeat(64);
+        assert_eq!(parse_hash(&format!("sha256:{digest}")).unwrap(), ("sha256".into(), digest));
+        for invalid in ["sha256:abc", "sha256:aaaaaaaaaaaaaaa😀", "sha512:123"] {
+            assert!(parse_hash(invalid).is_err());
+        }
+    }
+
+    #[cfg(feature = "verify")]
+    #[test]
+    fn canonical_json_rfc8785() {
+        let input = r#"{"דּ":"\u0008\u000c","😀":[333333333.33333329,1E30,4.50,2e-3,1e-27,0.000001,1e-7,1e20,1e21,-0.0,5e-324]}"#;
+        let expected = r#"{"😀":[333333333.3333333,1e+30,4.5,0.002,1e-27,0.000001,1e-7,100000000000000000000,1e+21,0,5e-324],"דּ":"\b\f"}"#;
+        let mut serialized = String::new();
+        write_jcs(&serde_json::from_str(input).unwrap(), &mut serialized);
+        assert_eq!(serialized, expected);
     }
 
     #[cfg(feature = "verify")]

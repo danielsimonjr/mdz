@@ -13,6 +13,7 @@
  * Attributes:
  *   - `src` — URL to fetch an MDZ archive.
  *   - `prefer-locales` — comma-separated BCP 47 tags for locale resolution.
+ *   - `variant` — preferred content variant id within the default locale.
  *   - `theme` — "light" (default) | "dark" | "auto" (matches prefers-color-scheme).
  *   - `show-manifest` — boolean: if present, shows the manifest panel by default.
  *
@@ -31,6 +32,7 @@
  *     network requests after the archive is fetched (offline-ready).
  */
 
+import { accessibilitySummary, decorateMedia } from "./accessibility.js";
 import { observeMedia } from "./lazy-media.js";
 import { loadArchive, getAssetURL, ArchiveLoadError } from "./archive.js";
 import type { LoadedArchive } from "./archive.js";
@@ -55,6 +57,8 @@ import type { Manifest } from "./manifest-types.js";
 
 export interface MDZLoadedEventDetail {
   manifest: Manifest;
+  activeLocale: string | null;
+  activeVariant?: string;
 }
 export interface MDZErrorEventDetail {
   error: Error;
@@ -76,7 +80,7 @@ const BUDGET_HINT_KB = 250;
 
 class MDZViewerElement extends HTMLElement {
   static get observedAttributes(): string[] {
-    return ["src", "prefer-locales", "theme", "show-manifest", "streaming"];
+    return ["src", "prefer-locales", "variant", "theme", "show-manifest", "streaming"];
   }
 
   #root: ShadowRoot;
@@ -117,11 +121,17 @@ class MDZViewerElement extends HTMLElement {
       return;
     }
     if (name === "show-manifest") this.#syncManifest();
-    if ((name === "prefer-locales" || name === "streaming") && this.#source && newValue !== oldValue) {
+    if (["prefer-locales", "variant", "streaming"].includes(name) && this.#source && newValue !== oldValue) {
       void this.#load(this.#source);
     }
-    if (name === "src" && newValue && newValue !== oldValue) {
-      void this.#load(newValue);
+    if (name === "src" && newValue !== oldValue) {
+      if (newValue) void this.#load(newValue);
+      else {
+        this.#source = undefined;
+        this.#generation++;
+        this.#clear();
+        this.#setStatus("idle");
+      }
     } else if (name === "theme") {
       this.#applyTheme();
     }
@@ -144,22 +154,30 @@ class MDZViewerElement extends HTMLElement {
   async #load(source: ArrayBuffer | Uint8Array | Blob | string): Promise<void> {
     this.#source = source;
     const generation = ++this.#generation;
+    this.#clear();
     this.#setStatus("loading");
     try {
       const preferred = this.#parsePreferredLocales();
-      const archive = await loadArchive(source, { preferredLocales: preferred, streaming: this.hasAttribute("streaming") });
+      const archive = await loadArchive(source, {
+        preferredLocales: preferred,
+        preferredVariant: this.getAttribute("variant") ?? undefined,
+        streaming: this.hasAttribute("streaming"),
+      });
       if (generation !== this.#generation) return;
       const prepared = await prepareMarkdown(archive.content, {
         references: archive.references,
+        language: archive.activeLocale ?? archive.manifest.document.language,
         citationStyle: archive.manifest.content.citation_style,
         archiveEntries: archive.entries,
+        includes: archive.manifest.content.includes,
+        fragmentScheme: archive.manifest.rendering?.fragment_scheme,
       });
       if (generation !== this.#generation) return;
       this.#archive = archive;
       this.#render(prepared);
       this.dispatchEvent(
         new CustomEvent("mdz-loaded", {
-          detail: { manifest: archive.manifest },
+          detail: { manifest: archive.manifest, activeLocale: archive.activeLocale, activeVariant: archive.activeVariant },
           bubbles: true,
           composed: true,
         }),
@@ -172,6 +190,7 @@ class MDZViewerElement extends HTMLElement {
         err instanceof ArchiveLoadError
           ? err.userMessage
           : "Something went wrong loading this archive.";
+      this.#clear();
       this.#setStatus("error", userMessage);
       this.dispatchEvent(
         new CustomEvent("mdz-error", {
@@ -191,14 +210,13 @@ class MDZViewerElement extends HTMLElement {
 
   #render(prepared: string): void {
     if (!this.#archive) return;
-    this.#revokeObjectURLs();
     const contentHost = this.#root.querySelector<HTMLElement>(".mdz-content");
     const titleEl = this.#root.querySelector<HTMLElement>(".mdz-title");
     const metaEl = this.#root.querySelector<HTMLElement>(".mdz-meta");
     if (!contentHost || !titleEl || !metaEl) return;
 
     const { manifest, activeLocale } = this.#archive;
-    titleEl.textContent = manifest.document.title;
+    titleEl.textContent = this.#archive.title ?? manifest.document.title;
 
     const authors = (manifest.document.authors ?? [])
       .map((a) => a.name)
@@ -206,9 +224,14 @@ class MDZViewerElement extends HTMLElement {
     const localeHint = activeLocale ? ` · ${activeLocale}` : "";
     metaEl.textContent = `${authors || "—"}${localeHint}`;
 
+    const sources = new Map<string, string>();
     const html = renderExpanded(prepared, {
       deferMedia: Boolean(this.#archive.loadAsset),
-      resolveAsset: (path) => this.#resolveAsset(path),
+      resolveAsset: (path) => {
+        const url = this.#resolveAsset(path);
+        if (url) sources.set(url, path);
+        return url;
+      },
     });
     // Render is safe-by-construction (sanitizer in render-core.ts); direct
     // innerHTML is intentional here. Untrusted HTML in the markdown gets
@@ -220,6 +243,19 @@ class MDZViewerElement extends HTMLElement {
     contentHost.querySelectorAll("pre").forEach((node) => { node.tabIndex = 0; });
 
     const archive = this.#archive;
+    decorateMedia(contentHost, archive, sources, path => this.#resolveAsset(path));
+    const description = this.#root.querySelector<HTMLElement>(".mdz-accessibility")!;
+    description.textContent = accessibilitySummary(archive, contentHost);
+    description.hidden = !description.textContent;
+    const signers = manifest.security?.signatures?.map(s =>
+      `${s.signer.name} · ${s.role} · ${s.scope ?? "scope unspecified"} · unverified`) ?? [];
+    if (manifest.security?.signature) {
+      signers.push(`${manifest.security.signature.signed_by ?? "Unknown signer"} · legacy · unverified`);
+    }
+    this.#root.querySelector(".mdz-signers")!.textContent = signers.join("\n");
+    const count = signers.length;
+    this.#root.querySelector(".mdz-manifest summary")!.textContent =
+      count ? `Document metadata · ${count} unverified signature${count === 1 ? "" : "s"}` : "Document metadata";
     if (archive.loadAsset) {
       this.#releaseMedia = observeMedia(contentHost, async (path) => {
         await archive.loadAsset!(path);
@@ -236,6 +272,16 @@ class MDZViewerElement extends HTMLElement {
     return url;
   }
 
+  #clear(): void {
+    this.#archive = null;
+    this.#revokeObjectURLs();
+    for (const node of this.#root.querySelectorAll(".mdz-title,.mdz-meta,.mdz-content,.mdz-manifest pre,.mdz-signers,.mdz-accessibility")) {
+      node.replaceChildren();
+    }
+    this.#root.querySelector<HTMLElement>(".mdz-manifest")!.hidden = true;
+    this.#root.querySelector<HTMLElement>(".mdz-accessibility")!.hidden = true;
+  }
+
   #revokeObjectURLs(): void {
     this.#releaseMedia?.();
     this.#releaseMedia = undefined;
@@ -243,7 +289,7 @@ class MDZViewerElement extends HTMLElement {
     this.#objectURLs = [];
   }
 
-  #setStatus(status: "loading" | "ready" | "error", message?: string): void {
+  #setStatus(status: "idle" | "loading" | "ready" | "error", message?: string): void {
     const statusEl = this.#root.querySelector<HTMLElement>(".mdz-status");
     if (!statusEl) return;
     statusEl.dataset.status = status;
@@ -403,6 +449,7 @@ class MDZViewerElement extends HTMLElement {
         .mdz-content .align-justify { text-align: justify; }
         :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
         .mdz-skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        .mdz-accessibility, .mdz-description, .mdz-signers { white-space: pre-wrap; overflow-wrap: anywhere; }
         .mdz-manifest pre { white-space: pre-wrap; overflow-wrap: anywhere; }
         summary { cursor: pointer; }
       </style>
@@ -412,13 +459,17 @@ class MDZViewerElement extends HTMLElement {
           <h1 id="mdz-title" class="mdz-title"></h1>
           <div class="mdz-meta"></div>
         </header>
-        <details class="mdz-manifest" hidden><summary>Document metadata</summary><pre></pre></details>
+        <aside class="mdz-accessibility" aria-label="Accessibility" hidden></aside>
+        <details class="mdz-manifest" hidden><summary>Document metadata</summary><div class="mdz-signers"></div><pre></pre></details>
         <div role="status" class="mdz-status" data-status="idle"></div>
         <section aria-label="Document content" tabindex="0" class="mdz-content"></section>
       </article>
     `) as string;
     const content = this.#root.querySelector<HTMLElement>(".mdz-content")!;
     this.#root.querySelector(".mdz-skip")!.addEventListener("click", () => content.focus());
+    content.addEventListener("mdz-asset-unverified", () => {
+      this.#setStatus("error", "Some media could not be loaded or verified.");
+    });
     content.addEventListener("click", (event) => {
       const link = (event.target as Element).closest("a");
       const href = link?.getAttribute("href");

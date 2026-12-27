@@ -155,7 +155,8 @@ async function importEpub(inputPath, options) {
             imageManifest.push({
                 path: mdzAssetPath,
                 mime_type: item.mediaType,
-                size_bytes: epubImg.header.size,
+                size_bytes: bytes.length,
+                content_hash: `sha256:${crypto.createHash('sha256').update(bytes).digest('hex')}`,
             });
         }
 

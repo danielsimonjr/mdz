@@ -39,6 +39,7 @@ __pycache__/
 # TypeScript
 *.js.map
 *.d.ts
+!spec/*.d.ts
 
 # Temporary files
 *.tmp

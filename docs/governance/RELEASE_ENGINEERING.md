@@ -7,9 +7,10 @@ How the MDZ project ships: versioning, tagging, publishing, errata.
 | Artifact | Where | Versioning |
 |----------|-------|------------|
 | Specification | `spec/MDZ_FORMAT_SPECIFICATION_v*.md` + GitHub release | SemVer (2.0.0, 2.1.0, 3.0.0) |
-| Reference TypeScript SDK | `implementations/typescript/` + npm: `@mdz-format/sdk` (TBD) | SemVer |
+| Shared validator | `spec/` + npm: `@mdz-format/validation` | SemVer |
+| Reference TypeScript SDK | `implementations/typescript/` + npm: `mdz-format` | SemVer |
 | `<mdz-viewer>` web component | `packages/mdz-viewer/` + npm: `@mdz-format/viewer` | SemVer |
-| CLI (`mdz`) | `cli/` + npm: `mdz-cli` (TBD) | SemVer |
+| CLI (`mdz`) | `cli/` + npm: `mdz-cli` | SemVer |
 | Rust crate | `bindings/rust/` + crates.io: `mdz` | SemVer |
 | Conformance suite | `tests/conformance/` | SemVer (tracks spec) |
 | Desktop editor (Phase 2.3) | GitHub Releases + installer packages | SemVer |
@@ -55,7 +56,8 @@ How the MDZ project ships: versioning, tagging, publishing, errata.
    reference implementations.
 2. Conformance suite fixtures for new features added; CI green.
 3. Spec document finalized: proof-read, cross-referenced, dated.
-4. Tag: `spec-v2.1.0`.
+4. Follow the [v2.0 release checklist](../../spec/RELEASE-v2.0.md).
+   Tag the approved commit as `spec-v2.0.0` only after final sign-off.
 5. GitHub Release with:
    - Link to the frozen spec file (commit-pinned URL).
    - Release notes summarizing RFCs included.

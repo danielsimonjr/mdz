@@ -19,7 +19,7 @@ MDZ files are standard ZIP archives. Open them with your language's ZIP library.
 # Python
 import zipfile
 with zipfile.ZipFile('document.mdz', 'r') as mdz:
-    # ...
+    names = mdz.namelist()
 ```
 
 ```typescript
@@ -46,9 +46,9 @@ manifest = json.loads(manifest_data)
 **Required manifest fields:**
 ```json
 {
-  "mdz_version": "1.0.0",
+  "mdz_version": "2.0.0",
   "document": {
-    "id": "uuid-here",
+    "id": "550e8400-e29b-41d4-a716-446655440000",
     "title": "Document Title",
     "created": "2026-01-10T12:00:00Z",
     "modified": "2026-01-10T12:00:00Z"
@@ -60,16 +60,16 @@ manifest = json.loads(manifest_data)
 ```
 
 **Validation rules:**
-- `mdz_version` MUST be present and follow semver (e.g., "1.0.0")
+- `mdz_version` MUST be present and identify a supported edition (e.g. "2.0.0")
 - `document.id` MUST be a valid UUID (RFC 4122)
 - `document.title` MUST be a non-empty string
-- Timestamps MUST be ISO 8601 format with UTC timezone (Z suffix)
-- `content.entry_point` defaults to "document.md" if not specified
+- Timestamps MUST be RFC 3339 date-times with a time zone
+- `content.entry_point` MUST name a file in the archive
 
 ### Step 3: Read the Content
 
 ```python
-entry_point = manifest.get('content', {}).get('entry_point', 'document.md')
+entry_point = manifest['content']['entry_point']
 content = mdz.read(entry_point).decode('utf-8')
 ```
 
@@ -123,7 +123,7 @@ timestamp = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 ```python
 manifest = {
-    "mdz_version": "1.0.0",
+    "mdz_version": "2.0.0",
     "document": {
         "id": doc_id,
         "title": "My Document",
@@ -155,11 +155,15 @@ manifest = {
 Assets are organized by category. Add entries to the appropriate category array:
 
 ```python
+import hashlib
+from pathlib import Path
+
+image_bytes = Path("figure.png").read_bytes()
 image_asset = {
     "path": "assets/images/figure.png",
     "mime_type": "image/png",
-    "size_bytes": 12345,
-    "checksum": "sha256:abc123...",  # optional but recommended
+    "size_bytes": len(image_bytes),
+    "content_hash": "sha256:" + hashlib.sha256(image_bytes).hexdigest(),
     "alt_text": "A diagram showing the architecture",
     "width": 800,
     "height": 600
@@ -191,77 +195,37 @@ with zipfile.ZipFile('output.mdz', 'w', zipfile.ZIP_DEFLATED) as mdz:
     # Add content
     mdz.writestr('document.md', markdown_content)
 
-    # Add assets
-    for asset in assets:
-        mdz.write(asset.local_path, asset.archive_path)
+    mdz.writestr(image_asset["path"], image_bytes)
 ```
 
-**Critical requirements:**
-- Use DEFLATE compression (`ZIP_DEFLATED`)
-- All internal paths use forward slashes (`/`), even on Windows
-- `manifest.json` and `document.md` MUST be at the archive root
-- Assets MUST be under their appropriate `assets/` subdirectory
+Use STORE or DEFLATE and relative paths with forward slashes.
+Write `manifest.json` first. Follow [§10.2](../spec/MDZ_FORMAT_SPECIFICATION_v2.0.md#102-normative-ordering)
+for the remaining local file headers.
 
 ---
 
 ## Part 3: Validation
 
-### Required Validation Checks
+### Required validation checks
 
-```python
-def validate_mdz(path):
-    errors = []
+Use the [compatibility rules](../spec/compatibility.md) before dispatch.
+Validate the schema, paths, local member order and references independently.
+For example, for canonical v2.0 input in the workspace, supply the local
+ZIP members in physical order with uncompressed sizes as `{ name, size }`.
 
-    with zipfile.ZipFile(path, 'r') as mdz:
-        # 1. Check required files exist
-        names = mdz.namelist()
-        if 'manifest.json' not in names:
-            errors.append("Missing manifest.json")
+```javascript
+import { manifestErrors } from "@mdz-format/validation";
+import { parseManifest, archiveErrors } from "@mdz-format/validation/archive";
 
-        # 2. Parse and validate manifest
-        try:
-            manifest = json.loads(mdz.read('manifest.json'))
-        except json.JSONDecodeError as e:
-            errors.append(f"Invalid manifest JSON: {e}")
-            return errors
-
-        # 3. Check required fields
-        if 'mdz_version' not in manifest:
-            errors.append("Missing mdz_version")
-        if 'document' not in manifest:
-            errors.append("Missing document section")
-        else:
-            doc = manifest['document']
-            if 'id' not in doc:
-                errors.append("Missing document.id")
-            if 'title' not in doc:
-                errors.append("Missing document.title")
-
-        # 4. Check entry point exists
-        entry = manifest.get('content', {}).get('entry_point', 'document.md')
-        if entry not in names:
-            errors.append(f"Entry point '{entry}' not found")
-
-        # 5. Check all registered assets exist
-        assets = manifest.get('assets', {})
-        for category, asset_list in assets.items():
-            if isinstance(asset_list, list):
-                for asset in asset_list:
-                    if asset.get('path') and asset['path'] not in names:
-                        errors.append(f"Asset '{asset['path']}' not found")
-
-    return errors
+function checkArchive(manifestBytes, members) {
+  const manifest = parseManifest(manifestBytes);
+  const errors = manifestErrors(manifest);
+  return errors.length ? errors : archiveErrors(manifest, members);
+}
 ```
 
-### Warning-Level Checks
-
-These aren't errors but should be flagged:
-
-- Missing `document.version` (recommended for tracking)
-- Missing `document.language` (helps with rendering)
-- Assets without `alt_text` for images
-- Large uncompressed assets (>10MB)
-- Paths with backslashes (Windows artifacts)
+Check the actual bytes with `mdz verify` and review §16 for the limits
+of structural verification. See the [integrity vector](../spec/integrity-vectors.json).
 
 ---
 
@@ -274,7 +238,7 @@ Good MDZ readers handle missing or malformed content gracefully:
 | Situation | Recommended Behavior |
 |-----------|---------------------|
 | Missing optional manifest fields | Use sensible defaults |
-| Unknown `mdz_version` | Warn but attempt to read |
+| Unknown `mdz_version` | Report the unsupported edition |
 | Unrecognized directive | Show directive text as placeholder |
 | Missing asset file | Show placeholder, log warning |
 | Corrupted asset | Skip asset, continue rendering |
@@ -287,7 +251,7 @@ MDZ Error: Missing required file 'manifest.json'
 MDZ Error: Invalid manifest - missing 'document.title'
 MDZ Error: Entry point 'document.md' not found in archive
 MDZ Warning: Asset 'assets/images/fig1.png' referenced but not found
-MDZ Warning: Unknown mdz_version '2.0.0', attempting compatibility read
+MDZ Error: Unsupported mdz_version '3.0.0'
 ```
 
 ---
@@ -371,7 +335,7 @@ def read_mdz(path):
         manifest = json.loads(mdz.read('manifest.json'))
 
         # Read content
-        entry = manifest.get('content', {}).get('entry_point', 'document.md')
+        entry = manifest['content']['entry_point']
         content = mdz.read(entry).decode('utf-8')
 
         # Read assets from all categories
@@ -405,7 +369,7 @@ def write_mdz(path, title, content, assets=None):
     timestamp = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
     manifest = {
-        "mdz_version": "1.0.0",
+        "mdz_version": "2.0.0",
         "document": {
             "id": str(uuid.uuid4()),
             "title": title,
@@ -438,26 +402,30 @@ def write_mdz(path, title, content, assets=None):
         '.csv': 'data', '.json': 'data'
     }
 
-    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as mdz:
-        # Add assets first (to calculate manifest entries)
-        for local_path, archive_path, mime_type in assets:
-            with open(local_path, 'rb') as f:
-                data = f.read()
-            mdz.writestr(archive_path, data)
+    import hashlib
+    from pathlib import Path
 
-            # Determine category from file extension
-            ext = '.' + archive_path.rsplit('.', 1)[-1].lower() if '.' in archive_path else ''
-            category = ext_to_category.get(ext, 'other')
+    files = {}
+    for local_path, archive_path, mime_type in assets:
+        # Use trusted, distinct archive-relative names in this minimal writer.
+        data = Path(local_path).read_bytes()
+        files[archive_path] = data
+        category = ext_to_category.get(Path(archive_path).suffix.lower(), 'other')
+        manifest["assets"][category].append({
+            "path": archive_path,
+            "mime_type": mime_type,
+            "size_bytes": len(data),
+            "content_hash": "sha256:" + hashlib.sha256(data).hexdigest()
+        })
 
-            manifest["assets"][category].append({
-                "path": archive_path,
-                "mime_type": mime_type,
-                "size_bytes": len(data)
-            })
+    def order(name):
+        return (not name.startswith(('assets/data/', 'assets/fonts/')), len(files[name]), name)
 
-        # Add manifest and content
+    with zipfile.ZipFile(path, 'x', zipfile.ZIP_DEFLATED) as mdz:
         mdz.writestr('manifest.json', json.dumps(manifest, indent=2))
         mdz.writestr('document.md', content)
+        for name in sorted(files, key=order):
+            mdz.writestr(name, files[name])
 
 # Usage
 write_mdz(
@@ -485,6 +453,6 @@ Before releasing your implementation:
 
 ## Reference
 
-- [Full Specification](../spec/MDZ_FORMAT_SPECIFICATION.md)
+- [Full Specification](../spec/MDZ_FORMAT_SPECIFICATION_v2.0.md)
 - [TypeScript Implementation](../implementations/typescript/mdz_format.ts)
 - [Python Implementation](../implementations/python/mdz_format.py)

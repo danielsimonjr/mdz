@@ -22,7 +22,24 @@ export type AssetCategory =
   | "fonts"
   | "other";
 
+interface AssetMetadata {
+  path: string;
+  mime_type?: string;
+  checksum?: string;
+  variants?: AssetMetadata[];
+  locales?: AssetMetadata[];
+  captions?: AssetMetadata[];
+  [key: string]: unknown;
+}
+
+interface GeneratedVariant {
+  sourcePath: string;
+  width?: number;
+  height?: number;
+}
+
 export interface AssetEntry {
+  variant?: GeneratedVariant;
   /** Archive-relative path, always `assets/<category>/<basename>`. */
   path: string;
   /** Unloaded archive videos retain their original source even after rename. */
@@ -152,10 +169,12 @@ export class AssetStore {
    * we just need to write it back into the store with the right
    * MIME + content hash.
    */
-  async addAt(archivePath: string, bytes: Uint8Array, mimeType: string): Promise<AssetEntry> {
+  async addAt(archivePath: string, bytes: Uint8Array, mimeType: string,
+    variant?: GeneratedVariant): Promise<AssetEntry> {
     const contentHash = await this.#hasher(bytes);
     const entry: AssetEntry = {
       path: archivePath,
+      variant,
       bytes,
       contentHash,
       mimeType,
@@ -245,27 +264,46 @@ export class AssetStore {
    * `{ [category]: [{ path, mime_type, size_bytes, content_hash }] }`.
    * Empty categories are omitted.
    */
-  manifestProjection(): Record<string, Array<{
-    path: string;
-    mime_type: string;
-    size_bytes: number;
-    content_hash: string;
-  }>> {
-    const out: Record<string, Array<{
-      path: string;
-      mime_type: string;
-      size_bytes: number;
-      content_hash: string;
-    }>> = {};
-    for (const e of this.#entries.values()) {
-      const cat = categoryFromPath(e.path);
-      if (!out[cat]) out[cat] = [];
-      out[cat].push({
-        path: e.path,
-        mime_type: e.mimeType,
-        size_bytes: e.sizeBytes,
-        content_hash: e.contentHash,
-      });
+  manifestProjection(previous?: unknown): Record<string, AssetMetadata[]> {
+    const out: Record<string, AssetMetadata[]> = Object.create(null);
+    const declared = new Set<string>();
+    const generated = new Map<string, AssetMetadata[]>();
+    for (const entry of this.#entries.values()) {
+      if (!entry.variant || !this.#entries.has(entry.variant.sourcePath)) continue;
+      const { sourcePath, ...dimensions } = entry.variant;
+      const variants = generated.get(sourcePath) ?? [];
+      variants.push({ path: entry.path, ...dimensions });
+      generated.set(sourcePath, variants);
+    }
+
+    // Update byte-derived fields without discarding accessibility, locale
+    // or responsive-image metadata from the source document.
+    const refresh = (meta: AssetMetadata): AssetMetadata => {
+      declared.add(meta.path);
+      const entry = this.#entries.get(meta.path);
+      if (!entry) return meta;
+      const { checksum, ...rest } = meta;
+      return { ...rest, mime_type: meta.mime_type ?? entry.mimeType,
+        size_bytes: entry.sizeBytes, content_hash: entry.contentHash };
+    };
+    const project = (category: string, asset: AssetMetadata) => {
+      if (asset.path.startsWith("assets/") && !this.#entries.has(asset.path)) return;
+      const item = { ...refresh(asset) };
+      const variants = new Map((asset.variants ?? []).map(v => [v.path, v]));
+      for (const variant of generated.get(asset.path) ?? []) {
+        variants.set(variant.path, { ...variants.get(variant.path), ...variant });
+      }
+      if (variants.size) item.variants = Array.from(variants.values(), refresh);
+      for (const child of [...asset.locales ?? [], ...asset.captions ?? []]) declared.add(child.path);
+      (out[category] ??= []).push(item);
+    };
+    for (const [category, items] of Object.entries(previous ?? {})) {
+      if (!Array.isArray(items)) continue;
+      for (const item of items) if (typeof item?.path === "string") project(category, item);
+    }
+    for (const entry of this.#entries.values()) {
+      if (declared.has(entry.path) || (entry.variant && this.#entries.has(entry.variant.sourcePath))) continue;
+      project(categoryFromPath(entry.path), { path: entry.path });
     }
     // Sort each category alphabetically for stable manifest output —
     // keeps content-hash diffs minimal across saves.
@@ -311,7 +349,7 @@ export class AssetStore {
       }
     }
     for (const [path, bytes] of entries) {
-      if (!path.startsWith("assets/")) continue;
+      if (!path.startsWith("assets/") || path.endsWith("/")) continue;
       const baseName = stripPath(path);
       const { mimeType } = classify(baseName);
       const contentHash = await this.#hasher(bytes);
@@ -341,5 +379,6 @@ function stripPath(name: string): string {
 function categoryFromPath(path: string): string {
   // path = "assets/<cat>/<basename>"; pull the second segment.
   const parts = path.split("/");
-  return parts[1] ?? "other";
+  return ["images", "video", "audio", "models", "documents", "data", "fonts"].includes(parts[1])
+    ? parts[1] : "other";
 }

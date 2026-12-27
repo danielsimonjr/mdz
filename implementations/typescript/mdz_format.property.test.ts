@@ -59,7 +59,7 @@ const signatureEntry: fc.Arbitrary<SignatureEntry> = fc.record({
     name: fc.string({ minLength: 1, maxLength: 40 }).filter(s => !s.includes("\0")),
   }) as fc.Arbitrary<SignatureEntry["signer"]>,
   algorithm: signerAlgorithm as fc.Arbitrary<SignatureEntry["algorithm"]>,
-  signature: fc.string({ minLength: 1, maxLength: 80 }),
+  signature: fc.uint8Array({ minLength: 1, maxLength: 80 }).map(data => Buffer.from(data).toString("base64")),
 });
 
 // ---------------------------------------------------------------------------
@@ -312,7 +312,7 @@ describe("property: signature chain invariant under addSignature", () => {
           m.addSignature(sigs[0]);
           // Subsequent entries: always supply prev_signature to satisfy chain invariant
           for (let i = 1; i < sigs.length; i++) {
-            m.addSignature({ ...sigs[i], prev_signature: `sha256:prev-${i}` });
+            m.addSignature({ ...sigs[i], prev_signature: "sha256:" + i.toString().padStart(64, "0") });
           }
           return m.validate().length === 0;
         },

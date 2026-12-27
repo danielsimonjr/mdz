@@ -435,14 +435,14 @@ blockquote {
                     "path": "assets/images/structure-diagram.svg",
                     "mime_type": "image/svg+xml",
                     "size_bytes": len(assets['assets/images/structure-diagram.svg']),
-                    "checksum": compute_checksum(assets['assets/images/structure-diagram.svg']),
+                    "content_hash": compute_content_hash(assets['assets/images/structure-diagram.svg']),
                     "alt_text": "MDZ document structure diagram"
                 },
                 {
                     "path": "assets/images/model-preview.svg",
                     "mime_type": "image/svg+xml",
                     "size_bytes": len(assets['assets/images/model-preview.svg']),
-                    "checksum": compute_checksum(assets['assets/images/model-preview.svg']),
+                    "content_hash": compute_content_hash(assets['assets/images/model-preview.svg']),
                     "alt_text": "3D model preview"
                 }
             ],
@@ -451,7 +451,7 @@ blockquote {
                     "path": "assets/data/quarterly-results.csv",
                     "mime_type": "text/csv",
                     "size_bytes": len(assets['assets/data/quarterly-results.csv']),
-                    "checksum": compute_checksum(assets['assets/data/quarterly-results.csv']),
+                    "content_hash": compute_content_hash(assets['assets/data/quarterly-results.csv']),
                     "rows": 4,
                     "columns": 5,
                     "has_header": True
@@ -462,7 +462,7 @@ blockquote {
                     "path": "assets/models/component.gltf",
                     "mime_type": "model/gltf+json",
                     "size_bytes": len(assets['assets/models/component.gltf']),
-                    "checksum": compute_checksum(assets['assets/models/component.gltf']),
+                    "content_hash": compute_content_hash(assets['assets/models/component.gltf']),
                     "format_version": "2.0",
                     "preview": "assets/images/model-preview.svg"
                 }
@@ -596,21 +596,23 @@ blockquote {
         # Main content
         zf.writestr('document.md', content)
 
-        # Assets
-        for path, data in assets.items():
-            zf.writestr(path, data)
+        # §10.2 puts styles and annotations before data and other assets.
+        for path in sorted(styles):
+            zf.writestr(path, styles[path])
+        zf.writestr('annotations/annotations.json', json.dumps(annotations, indent=2))
 
-        # Styles
-        for path, data in styles.items():
-            zf.writestr(path, data)
+        def asset_order(path: str) -> tuple[int, int, str]:
+            if path.startswith(('assets/data/', 'assets/fonts/')):
+                return (0, 0, path)
+            return (1, len(assets[path]), path)
+
+        for path in sorted(assets, key=asset_order):
+            zf.writestr(path, assets[path])
 
         # Version history
         zf.writestr('history/versions.json', json.dumps(versions, indent=2))
         zf.writestr('history/snapshots/v0.1.0.md', '# Initial Draft\n\nPlaceholder content.')
         zf.writestr('history/snapshots/v1.0.0.md', content)
-
-        # Annotations
-        zf.writestr('annotations/annotations.json', json.dumps(annotations, indent=2))
 
     print(f"[OK] Created: {output_path}")
 

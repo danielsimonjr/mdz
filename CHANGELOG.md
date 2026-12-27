@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### MDZ 2.0.0 release candidate 1
+
+- Consolidated local ZIP order, relative paths, locale and variant selection,
+  cached outputs, version dispatch and migration in the [candidate](spec/MDZ_FORMAT_SPECIFICATION_v2.0.md).
+- Defined entry-point digests, JCS manifest checksums and signature chain
+  semantics. Added [interoperability vectors](spec/integrity-vectors.json).
+- Updated validation, readers, writers, the desktop editor and viewer.
+  Corrected the comprehensive archive and scientific-paper template.
+- See [release notes and outstanding approvals](spec/RELEASE-v2.0.md).
+
 ### MDZ migration
 
 Use `mdz_format` imports and `mdz_version` for new documents. Earlier archives

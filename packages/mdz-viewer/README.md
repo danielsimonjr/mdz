@@ -3,8 +3,9 @@
 Framework-agnostic `<mdz-viewer>` web component for rendering MDZ (Markdown
 Zipped Container) archives in any browser.
 
-**Status:** 0.1.0-alpha. Core rendering works; signature verification, cell
-re-execution, and accessibility conformance are landing in Phase 3.
+**Status** 0.1.0-alpha. The reader supports MDZ v2.0 and v1.x archives.
+It renders cell source and cached output without running code. Signature
+counts identify unverified declarations in the metadata disclosure.
 
 ## Local setup
 
@@ -36,6 +37,7 @@ both ES module builds. Use `node bundle.mjs` for the browser files alone.
 <mdz-viewer
   src="paper.mdz"
   prefer-locales="ja-JP,en-US"
+  variant="short"
   theme="auto">
 </mdz-viewer>
 ```
@@ -68,25 +70,42 @@ viewer.addEventListener("mdz-error", (e) => {
 |-----------|---------|
 | `src` | URL of the MDZ archive to fetch and render |
 | `prefer-locales` | Comma-separated BCP 47 tags for locale preference |
+| `variant` | Preferred document variant ID for the default locale |
+| `streaming` | Request HTTP ranges and defer loading media until visible |
+| `show-manifest` | Open the document metadata panel on load |
 | `theme` | `light` (default) / `dark` / `auto` (follows `prefers-color-scheme`) |
+
+The reader tries `prefer-locales`, browser languages, the manifest's
+fallback list and its default locale in order. It matches language tags
+case-insensitively. A non-default locale keeps its translated entry point.
+For the default locale the reader tries the requested variant, the
+variant named `default`, then the first listed variant. Asset selection
+uses available localized paths before responsive alternatives. The reader
+evaluates media queries, format support and pixel density when loading.
+
+Programmatic callers can use `loadArchive(source, { preferredLocales,
+preferredVariant })`. The result exposes `activeLocale`, `activeVariant`
+and the selected title. `getAssetURL(archive, path)` resolves selected
+alternatives for the original path.
 
 ## Events
 
 | Event | `detail` payload |
 |-------|-----------------|
-| `mdz-loaded` | `{ manifest }` — fires when the archive renders |
+| `mdz-loaded` | `{ manifest, activeLocale, activeVariant }` — fires when the archive renders |
 | `mdz-error` | `{ error, userMessage }` — fires on load/parse failure |
 
 ## Security
 
-The viewer runs archive content with a strict allowlist sanitizer:
+The viewer validates v2.0 manifests with the repository schema, checks
+ZIP paths and size limits, and sanitizes the rendered HTML.
 
 - `<script>`, `<iframe>`, `<object>`, `<embed>`, `<form>` — **stripped**
 - `on*` event handler attributes — **stripped**
 - `javascript:`, `vbscript:`, `file:`, `data:` URLs — **stripped**
 - `<a target="_blank">` — automatically gets `rel="noopener noreferrer"`
 - Archive-relative asset URLs — resolved to blob URLs (no external fetch)
-- Absolute `https://` URLs — passed through
+- HTTPS links remain clickable. External media and includes are never fetched automatically.
 
 Combined with the Phase 3 CSP profile (`docs/security/CSP.md`), this gives
 the viewer a defense-in-depth posture against malicious archives.
@@ -94,20 +113,22 @@ the viewer a defense-in-depth posture against malicious archives.
 ## Accessibility
 
 The viewer has an article landmark, keyboard skip control, focus indicators,
-an accessible metadata disclosure and a status region. See the
+an accessible metadata disclosure and a status region. It displays content
+warnings, feature declarations and unverified accessibility claims, flags
+missing supporting resources, and offers descriptions and transcripts as
+plain text. Caption tracks use archive files. See the
 [automated report](../../tests/accessibility/README.md) for measured coverage.
 Screen-reader testing and formal WCAG conformance review remain open.
 
 ## Size budget
 
 The offline ES module includes KaTeX and the range reader, with no external
-imports. It measures about 193 KB gzipped against the 250 KB full-viewer
-target. The split web build measures about 29.4 kB for text and 191.1 kB
-for all JavaScript modules combined.
+imports. The build measures gzip size and enforces 90 kB for the initial
+browser modules and 250 kB for the complete split build.
 
 ## What's missing from 0.1.0
 
-The alpha scope ships rendering + sanitization + locale resolution. Not yet:
+Future work includes the following features.
 
 - Re-execute `::cell` blocks via Pyodide / webR (planned 0.3.0)
 - Signature verification panel (Phase 3)
@@ -139,9 +160,12 @@ served with HTTP byte ranges. Cross-origin hosts should expose
 `Accept-Ranges` and `Content-Range` via CORS. The reader falls back to
 a full download when ranges are unsupported. It defers non-Markdown files
 in `assets/` and skips history in range mode. Images, video and audio
-load as they enter the viewport. A declared SHA-256 or SHA-512 mismatch prevents
-display and emits `mdz-asset-unverified`. This checks content against the
-manifest and does not authenticate the manifest itself.
+load as they enter the viewport. Whole and ranged loads verify declared
+SHA-256, SHA-512 and BLAKE3 digests, including legacy asset checksums,
+variant hashes, local include pins, v2 document content IDs and v2 manifest
+checksums. A failed check during load emits `mdz-error`. Deferred
+media failures emit `mdz-asset-unverified` and keep the media hidden.
+These integrity checks do not authenticate the signer.
 
 Programmatic callers using `loadArchive(url, { streaming: true })` should
 await `archive.loadAsset?.(path)` before reading an asset from

@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import hashlib
 import json
 import re
 import shutil
@@ -417,18 +418,23 @@ def _convert(meta: PaperMeta, tarball: Path, out_dir: Path,
             },
         },
     }
+    manifest["document"]["content_id"] = "sha256:" + hashlib.sha256(md_text.encode()).hexdigest()
     if notebook:
         manifest["interactivity"] = nb["interactivity"]
         manifest["content"]["extensions"].extend(["cell", "include"])
         manifest["custom"]["notebook"] = nb["custom"]["import_source"]
         if notebook_assets:
-            manifest["assets"] = {"images": [{"path": name} for name in notebook_assets]}
+            manifest["assets"] = {"images": [
+                {"path": name, "size_bytes": len(data),
+                 "content_hash": "sha256:" + hashlib.sha256(data).hexdigest()}
+                for name, data in notebook_assets.items()
+            ]}
     try:
         mdz_path.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(mdz_path, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False))
             zf.writestr("document.md", md_text)
-            for name, data in notebook_assets.items():
+            for name, data in sorted(notebook_assets.items(), key=lambda item: (len(item[1]), item[0])):
                 zf.writestr(name, data)
     except OSError as e:
         result.error_category = "mdz-packaging"

@@ -44,7 +44,7 @@ function listFixtures() {
 }
 
 function buildArchive(descriptor, outPath) {
-  const zip = new AdmZip();
+  const zip = new AdmZip({ noSort: true });
   // Manifest first so the archive's first entry is consistent.
   zip.addFile('manifest.json', Buffer.from(JSON.stringify(descriptor.manifest, null, 2), 'utf-8'));
   for (const [path, content] of Object.entries(descriptor.files || {})) {
@@ -59,8 +59,8 @@ function runVerify(archivePath, subcommand) {
   // fixture's expected_error.rule. validate catches missing-required;
   // verify catches content_hash / asset_hash mismatch.
   const args = subcommand === 'validate'
-    ? [VALIDATE_CMD, 'validate', archivePath, '--no-exit']
-    : [VALIDATE_CMD, 'verify', archivePath, '--offline'];
+    ? [VALIDATE_CMD, 'validate', archivePath]
+    : [VALIDATE_CMD, 'verify', archivePath, '--offline', '--allow-unverified-signatures'];
   let stdout = '';
   let stderr = '';
   let exitCode = 0;
@@ -97,9 +97,8 @@ function runFixture(name) {
     const haystack = (result.stdout + '\n' + result.stderr).toLowerCase();
     const needle = (expected.messageMatch || '').toLowerCase();
 
-    // Validator should produce non-zero exit OR an error/issue line.
-    const looksRejected = result.exitCode !== 0 || /error|invalid|fail|missing/i.test(result.stdout + result.stderr);
-    if (!looksRejected) {
+    // A warning or a summary such as "0 errors" cannot count as rejection.
+    if (result.exitCode === 0) {
       return [`${name}: validator accepted a known-bad archive (exit ${result.exitCode})`];
     }
     if (needle && !haystack.includes(needle)) {

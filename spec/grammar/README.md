@@ -10,7 +10,8 @@ Normative grammar definitions for MDZ directives and block-attribute markers.
 | `mdz-directives.lark` | Lark PEG | Python reference parser (Phase 1) |
 | [TypeScript parser](../../implementations/typescript/mdz_parser.ts) | Chevrotain attributes and line scanner | TypeScript reference parser |
 
-The **ABNF is the normative source**. If the Lark or PEG grammars diverge
+The **ABNF is the normative source** for the v2.0 subset.
+Rules identified as v2.1 are separate proposals. If the Lark or PEG grammars diverge
 from the ABNF, the ABNF wins and the derived grammars must be corrected.
 
 ## Why ABNF as the source of truth
@@ -66,8 +67,8 @@ validator rules are covered separately in `tests/validator/` (Phase 1.3).
 
 - **v1.1** grammar lives at `spec/MDZ_FORMAT_SPECIFICATION_v1.1.md` §4.4 (prose).
   This directory is v2.0+.
-- **v2.0** directives: `::cell`, `::output`, `::include`, locales, variants,
-  profile, accessibility attrs, signatures, content-addressing.
+- **v2.0** adds `::cell`, `::output` and `::include`. Locale, profile,
+  signature and asset declarations belong to the manifest schema.
 - **v2.1** (in progress): `::cite`, `::ref`, `::fig`, `::eq`, `::tab`.
 
 New grammar versions are strictly additive on the syntax side. Semantic

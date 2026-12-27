@@ -3,6 +3,7 @@
  */
 
 import fs from 'fs';
+import { parseManifest } from '@mdz-format/validation/archive';
 import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import http from 'http';
@@ -10,17 +11,90 @@ import chalk from 'chalk';
 import open from 'open';
 import ora from 'ora';
 import AdmZip from 'adm-zip';
+import { marked, Renderer } from 'marked';
 
-// Embedded viewer HTML
-const viewerHTML = `<!DOCTYPE html>
-<html lang="en">
+const escapeText = (text: unknown) => String(text ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+})[char]);
+
+/** All Markdown parsing happens locally. Only generated markup reaches the
+ * browser, with no script, inline archive HTML, or remote subresources. */
+function renderMarkdown(content: string, assets: Map<string, string>, externalLinks: boolean) {
+    const renderer = new Renderer();
+    renderer.html = escapeText;
+    renderer.text = text => text.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    renderer.link = (href, _title, text) => {
+        if (href.startsWith('#')) return `<a href="${escapeText(href)}">${text}</a>`;
+        if (!externalLinks || !/^https?:\/\//i.test(href)) return text;
+        return `<a href="${escapeText(href)}" rel="noopener noreferrer" target="_blank">${text}</a>`;
+    };
+    renderer.image = (href, _title, alt) => {
+        const data = assets.get(href);
+        if (!data?.startsWith('data:image/')) return escapeText(alt || href);
+        return `<img alt="${escapeText(alt)}" src="${escapeText(data)}">`;
+    };
+    // Alignment classes come only from the fixed v1.1 vocabulary.
+    const aligned = (tag: string, text: string) => {
+        const suffix = /\s*\{:\.(left|center|right|justify)\}\s*$/.exec(text);
+        const attr = suffix ? ` class="align-${suffix[1]}"` : '';
+        return `<${tag}${attr}>${suffix ? text.slice(0, suffix.index) : text}</${tag}>\n`;
+    };
+    renderer.heading = (text, level) => aligned('h' + level, text);
+    renderer.paragraph = text => {
+        const opening = /^::::\s*\{\.(align-(?:left|center|right|justify))\}$/.exec(text);
+        if (opening) return `<div class="${opening[1]}">`;
+        if (text === '::::') return '</div>';
+        return aligned('p', text);
+    };
+    return marked.parse(content, { renderer, async: false });
+}
+
+export function renderViewer(zip: AdmZip) {
+    const raw = zip.readFile('manifest.json');
+    if (!raw) throw new Error('Invalid MDZ file: missing manifest.json');
+    const manifest = canonicalManifest(parseManifest(raw));
+    const doc = manifest.document ?? {};
+    const locales = manifest.content?.locales;
+    const selected = Array.isArray(locales?.available)
+        ? locales.available.find(item => item.tag?.toLowerCase() === locales.default?.toLowerCase())
+        : undefined;
+    const entryPoint = selected?.entry_point || manifest.content?.entry_point || 'document.md';
+    const bytes = zip.readFile(entryPoint);
+    if (!bytes) throw new Error(`Missing entry_point: ${entryPoint}`);
+    const content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    const assets = new Map<string, string>();
+    const mimeTypes = {
+        '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+        '.svg': 'image/svg+xml', '.webp': 'image/webp', '.avif': 'image/avif',
+    };
+    for (const entry of zip.getEntries()) {
+        if (!entry.entryName.startsWith('assets/') || entry.isDirectory) continue;
+        const mime = mimeTypes[path.extname(entry.entryName).toLowerCase()] ?? 'application/octet-stream';
+        assets.set(entry.entryName, `data:${mime};base64,${entry.getData().toString('base64')}`);
+    }
+
+    const title = escapeText(selected?.title || doc.title || 'Untitled');
+    const authors = Array.isArray(doc.authors) ? doc.authors.map(a => a.name).join(', ') : 'Unknown';
+    const modified = doc.modified ? new Date(doc.modified).toLocaleDateString() : '';
+    const markdown = renderMarkdown(content, assets, manifest.security?.permissions?.allow_external_links === true);
+    const icons = { images: '🖼️', video: '🎬', audio: '🎵', models: '📦', data: '📊', documents: '📄' };
+    const sidebar = [];
+    for (const [category, items] of Object.entries(manifest.assets ?? {})) {
+        if (!Array.isArray(items)) continue;
+        for (const item of items) {
+            const data = assets.get(item.path);
+            if (!data) continue;
+            const name = escapeText(path.posix.basename(item.path));
+            const icon = Object.hasOwn(icons, category) ? icons[category] : '📁';
+            sidebar.push(`<a class="asset-item" href="${data}" download="${name}">${icon} ${name}</a>`);
+        }
+    }
+    return `<!DOCTYPE html>
+<html lang="${escapeText(selected?.tag || doc.language || 'und')}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MDZ Viewer</title>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/11.1.1/marked.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
     <style>
         :root {
             --primary: #2563eb;
@@ -83,6 +157,9 @@ const viewerHTML = `<!DOCTYPE html>
             margin-bottom: 0.75rem;
         }
         .asset-item {
+            display: block;
+            color: inherit;
+            text-decoration: none;
             padding: 0.5rem;
             background: #334155;
             border-radius: 6px;
@@ -129,82 +206,27 @@ const viewerHTML = `<!DOCTYPE html>
     <header class="header">
         <div class="logo">
             <div class="logo-icon">MDZ</div>
-            <span id="docTitle">MDZ Viewer</span>
+            <span id="docTitle">${title}</span>
         </div>
-        <div id="docVersion" style="color: var(--text-muted);"></div>
+        <div id="docVersion" style="color: var(--text-muted);">v${escapeText(doc.version || '1.0.0')}</div>
     </header>
     <div class="container">
         <aside class="sidebar">
             <h3>Assets</h3>
-            <div id="assetList"></div>
+            <div id="assetList">${sidebar.join('')}</div>
         </aside>
         <main class="content">
             <div class="meta">
-                <h1 id="title"></h1>
-                <p id="description" style="color: var(--text-muted); font-size: 1.1rem;"></p>
-                <div class="meta-info" id="metaInfo"></div>
+                <h1 id="title">${title}</h1>
+                <p id="description" style="color: var(--text-muted); font-size: 1.1rem;">${escapeText(doc.description)}</p>
+                <div class="meta-info" id="metaInfo">${escapeText(authors)} &bull; ${escapeText(modified)}</div>
             </div>
-            <article class="markdown-content" id="markdownContent"></article>
+            <article class="markdown-content" id="markdownContent">${markdown}</article>
         </main>
     </div>
-    <script>
-        const MDZ_DATA = __MDZ_DATA__;
-
-        document.getElementById('docTitle').textContent = MDZ_DATA.manifest.document?.title || 'MDZ Document';
-        document.getElementById('title').textContent = MDZ_DATA.manifest.document?.title || 'Untitled';
-        document.getElementById('description').textContent = MDZ_DATA.manifest.document?.description || '';
-        document.getElementById('docVersion').textContent = 'v' + (MDZ_DATA.manifest.document?.version || '1.0.0');
-
-        const doc = MDZ_DATA.manifest.document || {};
-        const authors = doc.authors?.map(a => a.name).join(', ') || 'Unknown';
-        const modified = doc.modified ? new Date(doc.modified).toLocaleDateString() : '';
-        document.getElementById('metaInfo').innerHTML = \`\${authors} &bull; \${modified}\`;
-
-        // Render markdown with v1.1 alignment support
-        let content = MDZ_DATA.content || '';
-        for (const [assetPath, dataUrl] of Object.entries(MDZ_DATA.assets || {})) {
-            content = content.replace(new RegExp(assetPath.replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\$&'), 'g'), dataUrl);
-        }
-
-        // v1.1: Pre-process alignment shorthand notation
-        // Convert {:.center}, {:.left}, {:.right}, {:.justify} to data attributes
-        content = content.replace(/^\\{:\\.(left|center|right|justify)\\}\\s*$/gm, '<div class="align-$1">');
-        content = content.replace(/^(#{1,6})\\s+(.+?)\\s*\\{:\\.(left|center|right|justify)\\}$/gm,
-            (match, hashes, text, align) => hashes + ' <span class="align-' + align + '">' + text.trim() + '</span>');
-        // Container blocks: ::::{.align-center} ... ::::
-        content = content.replace(/^::::\\s*\\{\\.(align-(?:left|center|right|justify))\\}\\s*$/gm, '<div class="$1">');
-        content = content.replace(/^::::$/gm, '</div>');
-
-        marked.setOptions({
-            highlight: (code, lang) => {
-                if (lang && hljs.getLanguage(lang)) {
-                    return hljs.highlight(code, { language: lang }).value;
-                }
-                return hljs.highlightAuto(code).value;
-            }
-        });
-        document.getElementById('markdownContent').innerHTML = marked.parse(content);
-
-        // Asset list
-        const assetList = document.getElementById('assetList');
-        const assets = MDZ_DATA.manifest.assets || {};
-        const icons = { images: '🖼️', video: '🎬', audio: '🎵', models: '📦', data: '📊', documents: '📄' };
-        for (const [category, items] of Object.entries(assets)) {
-            for (const item of items) {
-                const name = item.path.split('/').pop();
-                const div = document.createElement('div');
-                div.className = 'asset-item';
-                div.innerHTML = \`\${icons[category] || '📁'} \${name}\`;
-                div.onclick = () => {
-                    const url = MDZ_DATA.assets[item.path];
-                    if (url) window.open(url, '_blank');
-                };
-                assetList.appendChild(div);
-            }
-        }
-    </script>
 </body>
 </html>`;
+}
 
 async function viewCommand(file, options) {
     const spinner = ora('Loading MDZ file...').start();
@@ -217,59 +239,29 @@ async function viewCommand(file, options) {
             process.exit(1);
         }
 
-        // Read and parse MDZ file
-        const zip = new AdmZip(filePath);
-        const entries = zip.getEntries();
-
-        // Extract manifest
-        const manifestEntry = entries.find(e => e.entryName === 'manifest.json');
-        if (!manifestEntry) {
-            spinner.fail(chalk.red('Invalid MDZ file: missing manifest.json'));
-            process.exit(1);
-        }
-        const manifest = canonicalManifest(JSON.parse(manifestEntry.getData().toString('utf8')));
-
-        // Extract content
-        const entryPoint = manifest.content?.entry_point || 'document.md';
-        const contentEntry = entries.find(e => e.entryName === entryPoint);
-        const content = contentEntry ? contentEntry.getData().toString('utf8') : '';
-
-        // Extract assets as data URLs
-        const assets = {};
-        for (const entry of entries) {
-            if (entry.entryName.startsWith('assets/') && !entry.isDirectory) {
-                const data = entry.getData();
-                const ext = path.extname(entry.entryName).toLowerCase();
-                const mimeTypes = {
-                    '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
-                    '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp',
-                    '.mp4': 'video/mp4', '.webm': 'video/webm',
-                    '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg',
-                    '.pdf': 'application/pdf', '.json': 'application/json',
-                    '.csv': 'text/csv', '.gltf': 'model/gltf+json'
-                };
-                const mime = mimeTypes[ext] || 'application/octet-stream';
-                assets[entry.entryName] = `data:${mime};base64,${data.toString('base64')}`;
-            }
-        }
-
-        // Create HTML with embedded data
-        const mdzData = { manifest, content, assets };
-        const html = viewerHTML.replace('__MDZ_DATA__', JSON.stringify(mdzData));
-
-        // Start local server
+        const html = renderViewer(new AdmZip(filePath));
         const port = parseInt(options.port) || 3000;
+        const host = `127.0.0.1:${port}`;
         const server = http.createServer((req, res) => {
-            res.writeHead(200, { 'Content-Type': 'text/html' });
+            if (req.headers.host !== host || req.url !== '/' || !['GET', 'HEAD'].includes(req.method)) {
+                res.writeHead(404);
+                res.end();
+                return;
+            }
+            res.writeHead(200, {
+                'Content-Type': 'text/html; charset=utf-8',
+                'Content-Security-Policy': "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+                'Referrer-Policy': 'no-referrer',
+                'X-Content-Type-Options': 'nosniff',
+                'Cache-Control': 'no-store',
+            });
             res.end(html);
         });
 
-        server.listen(port, () => {
-            spinner.succeed(chalk.green(`Viewer running at http://localhost:${port}`));
+        server.listen(port, '127.0.0.1', () => {
+            spinner.succeed(chalk.green(`Viewer running at http://${host}`));
             console.log(chalk.gray('Press Ctrl+C to stop the server\n'));
-
-            // Open in browser
-            open(`http://localhost:${port}`);
+            open(`http://${host}`);
         });
 
         // Handle shutdown

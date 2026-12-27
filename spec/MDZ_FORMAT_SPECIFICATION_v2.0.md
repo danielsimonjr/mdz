@@ -1,14 +1,18 @@
 # MDZ Format Specification (Markdown Zipped Container)
 
-## Version 2.0.0 — Draft
+## Version 2.0.0 — Release Candidate 1
 
-**Status**: Draft Specification
-**Media Type**: `application/vnd.mdz-container+zip`
-**File Extension**: `.mdz`
-**Magic Bytes**: Standard ZIP header (`PK\x03\x04`)
-**Supersedes**: [v1.1.0](MDZ_FORMAT_SPECIFICATION_v1.1.md)
+| Property | Value |
+| --- | --- |
+| Review snapshot | 2026-12-27, pending final approval |
+| Manifest version | `"2.0.0"` |
+| Proposed media type | `application/vnd.mdz-container+zip` |
+| Extension | `.mdz` |
+| ZIP local header | `50 4b 03 04` |
+| Previous edition | [v1.1.0](MDZ_FORMAT_SPECIFICATION_v1.1.md) |
 
-> For legacy input, see [reader compatibility](compatibility.md).
+See the [release notes](RELEASE-v2.0.md), [errata](errata.md) and
+[reader compatibility rules](compatibility.md).
 
 ---
 
@@ -22,10 +26,9 @@ processed by capable viewers.
 
 ### 1.1 What's New in v2.0
 
-v2.0 is a **backward-compatible** expansion that elevates MDZ from
-"Markdown + media in a ZIP" to a genuine universal document format. All
-v1.1 documents are valid v2.0 documents; all new v2.0 fields are
-OPTIONAL.
+A v2.0 reader can open v1.1 documents using the earlier format rules.
+The new features are optional. New v2.0 archives follow the ordering,
+path and manifest requirements in §§2–3 and 10.
 
 Ten capability additions, each specified in its own section:
 
@@ -53,15 +56,22 @@ Ten capability additions, each specified in its own section:
 
 7. **International by default** — a single archive can carry content in multiple locales with fallback resolution.
 8. **Streamable** — archive byte-order lets viewers render text before media arrives.
-9. **Verifiable identity** — content-addressed option + multi-signature chain prove who authored what.
+9. **Verifiable integrity** — check content digests and links between ordered signer declarations.
 10. **Composable** — documents can transclude content from siblings or other documents.
-11. **Accessible by default** — accessibility metadata is a first-class top-level concern, not a bolt-on.
+11. **Accessible by default** — documents and assets carry accessibility metadata.
 
 ### 1.4 Terminology
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
 "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this
-document are to be interpreted as described in RFC 2119.
+document have the meanings specified in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119)
+and [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174) when they appear
+in uppercase. The [manifest schema](manifest-v2.schema.json) governs
+JSON structure. This text governs relationships between fields, file
+contents and processing. The v2.0 productions and constraints of the
+[directive grammar](grammar/mdz-directives.abnf) govern directive syntax.
+Productions marked v2.1, separate draft extensions, software behavior
+and illustrative examples do not add requirements to this edition.
 
 ### 1.5 Relationship to Existing Formats
 
@@ -79,13 +89,16 @@ document are to be interpreted as described in RFC 2119.
 
 ## 2. Archive Structure
 
-An MDZ v2.0 file is a standard ZIP archive (DEFLATE or STORE per entry) with this canonical structure:
+An MDZ archive MUST use ZIP with unencrypted entries stored using
+STORE (method 0) or DEFLATE (method 8). File names, the JSON manifest
+and Markdown use UTF-8. If supplied, `content.encoding` MUST identify UTF-8. The following tree illustrates possible paths.
+See §10.2 for the physical order of members.
 
 ```
 document.mdz (ZIP container)
 │
 ├── manifest.json              # REQUIRED: Document metadata and content inventory
-├── document.md                # REQUIRED (unless content.variants or content.locales used): Primary Markdown content
+├── document.md                # Primary Markdown at content.entry_point
 │
 ├── locales/                   # OPTIONAL (§8): Localized entry points per BCP 47 tag
 │   ├── es/
@@ -134,46 +147,47 @@ document.mdz (ZIP container)
 
 ### 2.1 Required Components
 
-Every valid MDZ v2.0 file MUST contain:
-
-1. **`manifest.json`** at the archive root.
-2. **A primary content file**. Exactly one of the following MUST resolve:
-   - `content.entry_point` (default `document.md`), OR
-   - If `content.locales` is present: a locale-specific entry point per §8, OR
-   - If `content.variants` is present: a variant-specific entry point per §17.
+A v2.0 archive MUST contain one root `manifest.json` and the primary
+Markdown file named by `content.entry_point`. The filename `document.md`
+is conventional. Each additional locale or variant entry point MUST
+also resolve to a file. Multiple declarations MAY reference one file.
 
 ### 2.2 Optional Components
 
-All other directories are OPTIONAL but follow defined structures when present.
+Directories shown above are optional. Every declared local asset,
+including each locale alternative and responsive variant, MUST resolve
+inside the archive.
 
-### 2.3 Path Conventions (unchanged from v1.1)
+### 2.3 Path Conventions
 
-- All internal paths MUST use forward slashes (`/`).
-- Paths are relative to the archive root.
-- Path components MUST NOT contain: `< > : " | ? *`.
-- Path components MUST NOT end with spaces or dots.
-- Path components SHOULD use lowercase with hyphens.
-- Maximum path length: 255 characters.
+- File paths MUST be relative to the archive root, case-sensitive and
+  at most 255 Unicode scalar values long, including separators.
+- Use `/` as the separator. Empty components, `.`, `..`, backslashes,
+  C0 and C1 controls, DEL and the characters `< > : " | ? *` are forbidden.
+  Components MUST NOT end with an ASCII space or a period.
+- An explicit ZIP directory member has one trailing slash. A file path
+  MUST NOT have one. Duplicate names and file/directory collisions are
+  invalid. Readers MUST reject unsafe paths before extraction and MUST
+  prevent writes through links or aliases outside the destination.
+- Writers SHOULD use lowercase names with hyphens. Readers MUST preserve
+  case and MUST NOT silently normalize different names to one file.
 
-### 2.4 Archive Ordering (§10 makes this normative)
+### 2.4 Archive Ordering
 
-In v2.0, the ZIP local-file-header order MUST place small-and-critical entries first so a streaming reader can render text before media arrives:
-
-1. `manifest.json`
-2. Primary content file(s) referenced by `content.entry_point` (and all locale/variant entry points if applicable)
-3. `styles/*.css`
-4. `annotations/annotations.json` (if present)
-5. All other assets in **increasing `size_bytes` order**
-
-See §10 for rationale and the progressive-fetch pattern.
+Section 10.2 defines the required order of ZIP local file headers.
 
 ---
 
 ## 3. Manifest Schema
 
-The `manifest.json` file is the heart of an MDZ document. Section 3.1 shows the full v2.0 schema with all OPTIONAL sections populated. Section 3.3 shows the minimal valid manifest, which is unchanged from v1.1.
+Validate `manifest.json` as a JSON object against the [Draft 2020-12
+schema](manifest-v2.schema.json), including format assertions. Writers
+MUST emit unique member names in every object. Use RFC 3339 timestamps
+with a time zone. The release candidate label belongs to this document.
+The wire version remains `2.0.0`. Patch revisions use `2.0.N` with a
+non-negative decimal integer and no leading zeroes.
 
-### 3.1 Full v2.0 Schema (illustrative)
+### 3.1 Example v2.0 Manifest
 
 Digest and signature values in this example illustrate the data types. They do not authenticate any document.
 
@@ -345,15 +359,16 @@ Digest and signature values in this example illustrate the data types. They do n
         "algorithm": "Ed25519",
         "scope": "full-archive",
         "timestamp": "2026-04-24T14:30:00Z",
-        "signature": "..."
+        "signature": "ZXhhbXBsZQ=="
       },
       {
         "role": "reviewer",
-        "signer": { "name": "Peer Reviewer", "did": "did:key:z6Mk..." },
+        "signer": { "name": "Peer Reviewer", "did": "did:web:reviewer.example.org" },
         "algorithm": "Ed25519",
         "scope": "manifest-only",
         "timestamp": "2026-04-24T16:00:00Z",
-        "signature": "..."
+        "prev_signature": "sha256:020b1860e9a78f004214421ac21c3ae64023469147845869d0cf17a716aae8d9",
+        "signature": "ZXhhbXBsZQ=="
       }
     ],
     "permissions": {
@@ -370,7 +385,7 @@ Digest and signature values in this example illustrate the data types. They do n
 }
 ```
 
-### 3.2 Required Fields (unchanged from v1.1)
+### 3.2 Required Fields
 
 ```json
 {
@@ -404,9 +419,14 @@ Digest and signature values in this example illustrate the data types. They do n
 
 ### 3.4 Backward Compatibility with v1.1
 
-A valid v1.1 manifest with `mdz_version` updated to `"2.0.0"` is a valid v2.0 manifest. v2.0 viewers MUST accept `mdz_version` starting with `"1."` and treat such documents as v1.x.
+Readers MUST recognize v1.1 and process v1.x using the corresponding
+[earlier schema](manifest.schema.json) and ordering rules. Follow the
+[compatibility rules](compatibility.md) before schema dispatch. Reject
+ambiguous version fields and preserve the original values for integrity
+checks. Unsupported versions MUST NOT be reported as valid v2.0.
 
-Breaking changes: **none**. v2.0 adds fields; it does not modify or remove v1.1 fields. The `checksum` field on assets is retained as a deprecated alias for `content_hash`; viewers SHOULD accept either.
+A v1.1 reader can require changes to read a v2.0 document. Follow §21
+when creating a v2.0 revision.
 
 ### 3.5 Field Definitions — Deltas from v1.1
 
@@ -439,7 +459,7 @@ This section lists only fields **added** in v2.0. For unchanged fields see v1.1 
 
 | Field           | Type         | Description                                                    |
 | --------------- | ------------ | -------------------------------------------------------------- |
-| `content_hash`  | string       | Multihash-formatted content address (replaces/aliases `checksum`)|
+| `content_hash`  | string       | Algorithm and lowercase hexadecimal digest (§9.3)|
 | `accessibility` | object       | Per-asset accessibility metadata (see §14)                     |
 | `variants`      | array        | Resolution/format alternatives for responsive delivery (§17)   |
 | `locales`       | array        | Per-locale alternatives (e.g., translated alt-text, §8)        |
@@ -447,7 +467,7 @@ This section lists only fields **added** in v2.0. For unchanged fields see v1.1 
 #### 3.5.5 Security Fields (changes)
 
 - `signature` (singular) is DEPRECATED in favor of `signatures[]` (array).
-  v2.0 viewers MUST accept either; v2.0 writers SHOULD emit `signatures[]`.
+  v2.0 readers MUST accept either form alone. New signatures use `signatures[]`.
 - New `signatures[].role`, `signatures[].signer.did`, `signatures[].scope`.
 
 #### 3.5.6 History Fields (additions)
@@ -466,7 +486,7 @@ This section lists only fields **added** in v2.0. For unchanged fields see v1.1 
 
 ## 4. Markdown Content
 
-### 4.1 Base Syntax (unchanged from v1.1)
+### 4.1 Base Syntax
 
 MDZ documents use CommonMark 0.31+ with recommended extensions: tables, strikethrough, autolinks, task lists, footnotes, math, definition lists, attributes, alignment (see v1.1 §4.4). v2.0 adds:
 
@@ -475,7 +495,7 @@ MDZ documents use CommonMark 0.31+ with recommended extensions: tables, striketh
 - **locales** — locale-aware Markdown content (§8)
 - **variants** — audience-specific content variants (§17)
 
-### 4.2 Asset Linking (unchanged from v1.1)
+### 4.2 Asset Linking
 
 Images via `![alt](path)`; links via `[text](path)`; reference-style and extended directives all work as in v1.1. See v1.1 §4.2.
 
@@ -488,7 +508,7 @@ v1.1 directives (`::video`, `::audio`, `::model`, `::embed`, `::data`, `::figure
 | `::include`| Transclusion               | §12     |
 | `::cell`   | Computational code cell    | §11     |
 
-### 4.4 Block Attributes and Alignment (unchanged from v1.1)
+### 4.4 Block Attributes and Alignment
 
 All of §4.4 from v1.1 is retained verbatim: shorthand `{:.center}`, block attributes `{.class #id key="value"}`, container blocks `:::{.align-center}` (3+ colons), precedence rules (inline > block > container), graceful degradation.
 
@@ -498,10 +518,10 @@ Beyond v1.1's rules, v2.0 degradations:
 
 | Extended Syntax                  | Fallback Rendering                                                     |
 | -------------------------------- | ---------------------------------------------------------------------- |
-| `::include[target]`              | Link: "[Included: target]"                                             |
+| `::include[path="appendix.md"]`              | Link: "[Included: target]"                                             |
 | `::cell{language=python}`        | Fenced code block (language tag preserved)                             |
 | Locale-specific content          | Default locale's content                                               |
-| Variants                         | First listed variant                                                   |
+| Variants                         | Main entry point or primary asset path                                 |
 | Accessibility long-description   | Alt-text (always present for images)                                   |
 
 ---
@@ -524,15 +544,20 @@ Retains all v1.1 requirements. v2.0 adds:
 
 - **Multi-signature chains** (§16) — `security.signatures[]`
 - **DID-based signer identity** (§16) — `signer.did`
-- **Content-addressed integrity** (§9) — `content_hash` supplements `checksum`
+- **Content-addressed integrity** (§9) — `content_hash` supersedes `checksum`
 - **Kernel sandboxing** (§11) — same rules as script sandboxing apply to kernel execution
 - **Transclusion trust** (§12) — transcluded content MUST be hash-pinned or marked untrusted
 
-See §16 for full security model updates.
+Readers MUST treat archives as untrusted. Set limits on member count,
+expanded size, recursion and resource use before processing. Reject
+unsafe archive names, duplicate entries and unsupported compression.
+Do not trust a filename, a media type or a manifest claim to establish
+origin. A digest can detect changes against a known value. A digest
+stored alongside the data cannot establish the identity of the author.
 
 ---
 
-## 8. Internationalization (NEW in v2.0)
+## 8. Internationalization
 
 ### 8.1 Overview
 
@@ -543,16 +568,18 @@ and deterministic locale-fallback resolution.
 ### 8.2 The `content.locales` Object
 
 ```json
-"content": {
-  "entry_point": "document.md",
-  "locales": {
-    "default": "en-US",
-    "available": [
-      { "tag": "en-US", "entry_point": "document.md", "title": "Document Title" },
-      { "tag": "es-ES", "entry_point": "locales/es/document.md", "title": "Título del Documento" },
-      { "tag": "ja-JP", "entry_point": "locales/ja/document.md", "title": "文書タイトル" }
-    ],
-    "fallback": ["en-US"]
+{
+  "content": {
+    "entry_point": "document.md",
+    "locales": {
+      "default": "en-US",
+      "available": [
+        { "tag": "en-US", "entry_point": "document.md", "title": "Document Title" },
+        { "tag": "es-ES", "entry_point": "locales/es/document.md", "title": "Título del Documento" },
+        { "tag": "ja-JP", "entry_point": "locales/ja/document.md", "title": "文書タイトル" }
+      ],
+      "fallback": ["en-US"]
+    }
   }
 }
 ```
@@ -586,17 +613,23 @@ Any asset MAY carry a `locales[]` array with per-locale alternatives:
 }
 ```
 
-Captions, transcripts, and audio description tracks follow the same
-pattern via their existing `language` field.
+Caption entries identify language with `language`. A transcript or
+description path alone carries no language metadata.
 
 ### 8.4 Locale Resolution
 
-A viewer MUST resolve the effective locale as:
+Locale tags use the subset of BCP 47 accepted by the schema. Tags in
+each list of alternatives MUST be unique ignoring ASCII case.
+`default` MUST match an entry in `available` ignoring case.
 
-1. User preference (if expressed)
-2. First match in `available[]` against user's Accept-Language header / OS locale
-3. Entries in `fallback[]` tried in order
-4. `default`
+A viewer offering locale selection MUST try, in order, the user's
+explicit preference, browser or system languages in preference order,
+the declared `fallback` list, then `default`. For each preference,
+try an exact case-insensitive match, then the first declaration whose
+tag starts with the preference followed by a hyphen. If neither matches,
+remove the last hyphen and subtag and repeat until exhausted. For example,
+`es-MX` can select `es-ES` through `es`. A viewer without preference
+support uses `default`.
 
 ### 8.5 Conformance
 
@@ -606,7 +639,7 @@ A viewer MUST resolve the effective locale as:
 
 ---
 
-## 9. Content-Addressed Storage (NEW in v2.0)
+## 9. Content-Addressed Storage
 
 ### 9.1 Overview
 
@@ -621,10 +654,14 @@ assets/
 │       ├── a3f2b8c9d4e5...          # Raw content-addressed files
 │       └── b4e3c9d0e1f2....mp4      # Extension optional, advisory only
 └── images/
-    └── figure-01.png                 # Human path; manifest says "aliases: 'sha256:a3f2b8c9...'"
+    └── figure-01.png                 # Human-readable file with the same bytes
 ```
 
-Human-readable paths and content-addressed paths MAY coexist; when both refer to the same bytes, they SHOULD be the same ZIP entry (via `assets/images/figure-01.png` → symbolic reference declared in manifest) or two entries that MUST be byte-identical (writer's choice).
+An entry under `assets/by-hash/<algo>/<digest>` MUST match the indicated
+digest of its uncompressed bytes. An optional filename extension follows
+the digest. A writer MAY reference this path directly. When a writer
+also supplies a human-readable copy of that asset, the two files MUST
+be byte-identical. ZIP symbolic links have no alias semantics.
 
 ### 9.3 `content_hash` on Assets
 
@@ -633,63 +670,66 @@ Every asset MAY carry a `content_hash` field:
 ```json
 {
   "path": "assets/images/figure-01.png",
-  "content_hash": "sha256:a3f2b8c9d4e5..."
+  "content_hash": "sha256:a3f2b8c9d4e50000000000000000000000000000000000000000000000000000"
 }
 ```
 
-Format: `<algo>:<hex-digest>`, same as the `checksum` field. `content_hash` is semantically equivalent to `checksum` and supersedes it. Writers SHOULD emit both for backward compatibility; readers MUST accept either.
+Hash the uncompressed file bytes exactly as stored. The encoding is the
+lowercase algorithm name, a colon and the full lowercase hexadecimal
+digest. SHA-256 (`sha256`) and BLAKE3 with 32 output bytes (`blake3`)
+use 64 hex digits. SHA-512 (`sha512`) uses 128. When present,
+`size_bytes` is the uncompressed length in bytes. A variant's digest
+applies to its own file.
 
-#### 9.3.1 `checksum` field — deprecated alias
+#### 9.3.1 Deprecated `checksum` alias
 
-The v1.x `checksum` field is **deprecated as of v2.0** and scheduled for
-**removal in v3.0**. Every v2.0-or-later writer SHOULD emit
-`content_hash` as the canonical field and MAY additionally emit
-`checksum` (set to the same value) during the transition window for
-readers that predate v2.0. Writers emitting *only* `checksum` on a
-v2.0-or-later manifest violate this clause; validators SHOULD surface
-a warning.
-
-Readers MUST accept `checksum` as an alias for `content_hash` on any
-archive whose `mdz_version` is in the v1.x range. On v2.0-or-later
-archives, readers SHOULD prefer `content_hash` when both fields are
-present (silently) and emit a warning when only `checksum` is
-present. Reference implementations surface this as:
-
-- TypeScript: `@deprecated` JSDoc tag on `MDZAssetEntry.checksum` —
-  IDE tooling surfaces the deprecation at the edit site.
-- Python: `warnings.warn(..., DeprecationWarning)` the first time
-  `compute_checksum` is called in a process.
-
-Rationale: two equally-authoritative integrity fields invited silent
-drift between writers. Forcing a single canonical name (`content_hash`)
-ahead of v3.0 gives an on-ramp without breaking v1.x archives. See
-`docs/decisions/content-addressing-evolution.md` for the full
-rationale + removal plan.
+Writers SHOULD include `content_hash` on each asset. Readers MUST
+accept the deprecated `checksum` spelling on input. When both occur,
+their values MUST be identical. A validator SHOULD warn about an asset
+with only `checksum` in a v2.0 document. Use `content_hash` for new output.
 
 ### 9.4 `document.content_id`
 
-A document MAY declare a content-level identifier:
+This optional field identifies the uncompressed bytes of the file at
+`content.entry_point` using §9.3. Compute it before decoding text,
+removing a byte order mark or changing line endings. Locale, variant,
+metadata, ZIP compression and entry order do not change the input.
+This value alone cannot authenticate the document or cover its assets.
 
 ```json
-"document": {
-  "content_id": "blake3:1a2b3c4d..."
+{
+  "document": {
+    "content_id": "sha256:e7c4e9190a40e6dccca93690516a6a47d3a63acde899ba5f25604c55ffb9ffb7"
+  }
 }
 ```
 
-`content_id` is the hash of the canonical manifest (manifest with
-`security.signatures` and `document.content_id` themselves excluded)
-combined with the concatenation of asset `content_hash` values in
-ZIP-order. Viewers MAY recompute and verify.
+### 9.5 Verification
 
-### 9.5 Conformance
+A verifier MUST report any digest mismatch and MUST distinguish an
+unsupported algorithm from successful verification. A reader that
+cannot verify a digest MAY display content under its untrusted-content
+policy. It MUST NOT claim successful verification.
 
-- OPTIONAL for writers.
-- Viewers SHOULD support reading assets via `assets/by-hash/<algo>/<digest>` paths.
-- Viewers that verify `content_hash` MUST warn on mismatch.
+### 9.6 `security.integrity.manifest_checksum`
+
+To calculate this optional digest, remove only the `manifest_checksum`
+member from a copy of the original parsed manifest. Preserve its parent
+objects (even if empty), signature entries, original field spellings
+and every other value. Serialize that copy using [RFC 8785 JSON
+Canonicalization Scheme](https://www.rfc-editor.org/rfc/rfc8785) (JCS),
+encode it as UTF-8 without a BOM and hash those bytes per §9.3.
+If `security.integrity.algorithm` is present it MUST match the digest
+prefix. Compute the checksum after adding any signatures. Reject
+ambiguous JSON such as duplicate member names for JCS verification.
+
+The [test vector](integrity-vectors.json) gives a complete manifest,
+the exact UTF-8 file strings, the expected JCS string, and an independent
+chain link (§16.3.1). Encode the decoded strings without adding a newline.
 
 ---
 
-## 10. Streaming and Delivery (NEW in v2.0)
+## 10. Streaming and Delivery
 
 ### 10.1 Overview
 
@@ -697,43 +737,49 @@ ZIP supports random access via its central directory, but practical streaming re
 
 ### 10.2 Normative Ordering
 
-Valid v2.0 writers MUST order ZIP local file headers as:
+Writers MUST put `manifest.json` first in the ZIP local file headers.
+The following groups then occur in this relative order.
 
-1. `manifest.json`
-2. Primary entry point(s) referenced by `content.entry_point`, plus all locale + variant entry points
-3. `styles/` contents (alphabetical)
-4. `annotations/annotations.json` (if present)
-5. Small assets (text-like): `assets/data/*`, `assets/fonts/*`
-6. All other assets in increasing `size_bytes` order
+1. The primary `content.entry_point`, then all other locale and variant
+   entry points. Write shared targets once.
+2. Files under `styles/`, sorted by path in ascending Unicode scalar order.
+3. `annotations/annotations.json`, if present.
+4. Files under `assets/data/` and `assets/fonts/`.
+5. Remaining files under `assets/`, ordered by nondecreasing uncompressed
+   byte length. Writers SHOULD break ties by path for reproducibility.
+
+The first matching group wins. Other members, including history and
+auxiliary Markdown, MAY appear anywhere after the manifest. Directory
+records after the manifest do not affect group order. Central-directory
+order is irrelevant. A strict validator checks local header offsets.
+A reader MAY recover unordered archives and SHOULD report the deviation.
 
 ### 10.3 Progressive Fetch Pattern
 
-A client streaming a v2.0 archive over HTTP:
-
-1. Issue a `Range: bytes=0-65535` request (64 KB), parse the partial ZIP directory, locate `manifest.json` + entry point.
-2. If needed, issue a second range for the entry point file.
-3. Begin rendering text.
-4. Fetch remaining entries lazily as the user scrolls or assets are referenced.
-
-Viewers MAY implement this; writers MUST produce archives in an order that makes this possible.
+A client MAY begin with `Range: bytes=0-65535` and read the first
+local header. Neither the complete manifest nor the central directory
+is guaranteed to fit. Request more bytes as needed. For data descriptors
+or random access, find the end-of-central-directory record at the
+tail and fetch the directory. Check response ranges, entry offsets,
+compressed and expanded sizes against the archive and resource limits.
+If range requests are unavailable, use a bounded full download. Render
+text before fetching optional media when feasible.
 
 ### 10.4 Conformance
 
 - Writers MUST emit the normative ordering.
-- Viewers MAY implement progressive fetch; those that do SHOULD declare it in capability negotiation.
+- Viewers MAY implement progressive fetch and SHOULD declare support when negotiating capabilities.
 - A document with out-of-order entries is still valid (it's still a valid ZIP) but does not conform to v2.0's streaming requirement.
 
 ---
 
-## 11. Computational Cells (NEW in v2.0)
+## 11. Computational Cells
 
 ### 11.1 Overview
 
-MDZ v2.0 treats executable code with cached outputs as first-class
-content via the `::cell` directive. This brings Jupyter-class notebook
-capability into the MDZ container while preserving the universal,
-offline-viewable property: the **cached output** is always renderable;
-re-execution is an optional enhancement.
+A cell contains source and zero or more cached outputs. A reader can
+show a notebook offline without starting a kernel. Unexecuted cells
+can be distributed with source alone.
 
 ### 11.2 Syntax
 
@@ -754,8 +800,10 @@ print(y.mean())
 ````
 
 The outer `::cell{}` declares the cell. A single triple-backtick code
-block inside holds the source. Zero or more `::output{}` blocks hold
-the cached outputs.
+block holds at least one source line. Each following `::output{}`
+MUST have a nonempty `type` and a fenced body or a nonempty `src`.
+Closing fences are required. An `execution_count`, if present, MUST
+be a non-negative integer.
 
 ### 11.3 Cell Attributes
 
@@ -778,8 +826,10 @@ the cached outputs.
 | JSON         | `"json"`     | Structured data output                           |
 | MIME         | `"mime"`     | Any other MIME type                              |
 
-Output content is either inline (text/html/json/error) or referenced
-via `src` (image/mime).
+Inline output is literal data. Readers MUST sanitize HTML before display
+and MUST NOT interpret cached output as executable instructions.
+A reader MAY show unsupported output as escaped text or a labelled
+reference to the archived file.
 
 ### 11.5 Kernel Specs
 
@@ -799,13 +849,23 @@ The file at `spec_path` follows the Jupyter kernelspec convention.
 
 ### 11.6 Conformance
 
-- Viewers at capability Level ≤ 1 MUST render cached outputs and MUST NOT attempt execution.
-- Viewers at Level ≥ 2 MAY execute cells if the document is signed and the user consents.
-- Writers MUST include at least one cached output per cell (even an empty text output) to preserve graceful degradation.
+- Viewers MUST render cached outputs or provide a safe fallback (§19.2).
+- Viewers at Levels 0 and 1 MUST NOT execute cells. Higher levels MAY
+  execute only with a verified, trusted signature covering the code,
+  `security.permissions.allow_kernels` set to true and explicit user consent.
+  A frozen cell MUST NOT run. Opening a document MUST NOT execute code.
+- Writers SHOULD cache the results of executed cells. They SHOULD remove
+  stale outputs when editing the corresponding source.
+
+These execution rules apply to viewing distributed content. Editors
+MAY offer a separate authoring action for running explicitly selected
+source in an isolated environment. This action requires informed user
+consent and MUST NOT grant a document permission to run on open, in a
+preview or during export.
 
 ---
 
-## 12. Transclusion (NEW in v2.0)
+## 12. Transclusion
 
 ### 12.1 Overview
 
@@ -821,44 +881,60 @@ v2.0 introduces the `::include` directive for embedding content from another fil
 ::include[path="chapter-2.md" fragment="#section-3"]
 
 <!-- Include from an external MDZ document (hash-pinned) -->
-::include[target="mdz://urn:mdz:doc:shared-legal-text#preamble"]{content_hash="sha256:abc..."}
+::include[target="mdz://urn:mdz:doc:shared-legal/document.md#preamble"]{content_hash="sha256:abc0000000000000000000000000000000000000000000000000000000000000"}
 ```
 
 ### 12.3 Declaration in Manifest
 
-Includes SHOULD be declared in `content.includes[]` so streaming
-fetchers can preload:
+Writers SHOULD declare includes in `content.includes[]`. The `id`
+values MUST be unique. A declaration alone never grants permission
+to fetch content. An example declaration follows.
 
 ```json
-"content": {
-  "includes": [
-    { "id": "legal-preamble", "target": "mdz://urn:mdz:doc:shared-legal/document.md#preamble", "content_hash": "sha256:abc..." }
-  ]
+{
+  "content": {
+    "includes": [
+      { "id": "legal-preamble", "target": "mdz://urn:mdz:doc:shared-legal/document.md#preamble", "content_hash": "sha256:abc0000000000000000000000000000000000000000000000000000000000000" }
+    ]
+  }
 }
 ```
 
 ### 12.4 Resolution Rules
 
-1. `path="..."` — relative to archive root. MUST resolve within the archive.
-2. `target="mdz://<doc-id>[/<path>][#<fragment>]"` — external MDZ document by ID.
-3. `target="https://..."` — external URL. MUST be declared in `security.permissions.allow_external_includes` (default false).
-4. Circular includes MUST be detected and rejected.
-5. Maximum transclusion depth: 8 (viewers MAY lower this limit).
+1. A local `path` or relative `target` MUST resolve from the archive root
+   and obey §2.3. A fragment identifies a section within that file.
+2. `mdz://<doc-id>[/<path>][#<fragment>]` identifies an external MDZ
+   document by ID. An omitted path means its primary entry point.
+3. External MDZ and HTTPS targets require local policy approval and
+   `security.permissions.allow_external_includes` (default false).
+   Readers MUST NOT fetch an untrusted include automatically. A pin
+   covers all target file bytes before fragment selection (§9.3).
+   Verify it before embedding. A failed pin or a conflicting declaration
+   MUST yield a safe fallback.
+4. Reject cycles. Allow at most eight nested inclusions, counting the
+   first inclusion as one. Viewers MAY lower this limit.
 
 ### 12.5 Fragment Selectors
 
-`#<fragment>` targets use CommonMark heading slugs unless the document
-declares a different fragment scheme in `rendering.fragment_scheme`.
+A fragment selects the named heading and its descendants, ending before
+the next heading of equal or smaller depth. For the default
+`commonmark-slug` scheme use the explicit heading ID if present.
+Otherwise lowercase the heading's visible text, retain Unicode letters,
+marks, numbers, underscores, hyphens and whitespace, trim it and replace
+whitespace runs with one hyphen. Append `-1`, `-2` and so on to avoid
+collisions with earlier headings. A missing section or unsupported
+`rendering.fragment_scheme` requires a fallback.
 
 ### 12.6 Conformance
 
-- Viewers at Level ≥ 0 MUST render `::include` fallback as `[Included: <target>]` link.
+- Viewers MUST provide a labelled link or inert text describing an unresolved include.
 - Viewers at Level ≥ 2 MUST resolve internal includes; MAY resolve external includes subject to security policy.
-- Writers MUST pin external includes with `content_hash` or declare them as untrusted.
+- Writers MUST pin external includes with `content_hash` or leave them untrusted (`trusted` defaults to false).
 
 ---
 
-## 13. Document Profiles (NEW in v2.0)
+## 13. Document Profiles
 
 ### 13.1 Overview
 
@@ -872,45 +948,40 @@ contract, etc.). Profiles enable domain-specific validation beyond
 ### 13.2 Declaration
 
 ```json
-"document": {
-  "profile": "https://mdz-format.org/profiles/scientific-paper/v1"
+{
+  "document": {
+    "profile": "https://mdz-format.org/profiles/scientific-paper/v1"
+  }
 }
 ```
 
 ### 13.3 Profile Document Format
 
-A profile is itself a JSON document declaring:
+A profile describes required fields and extensions. For example, this
+is a complete minimal profile for an article with an author.
 
 ```json
 {
-  "id": "https://mdz-format.org/profiles/scientific-paper/v1",
-  "name": "Scientific Paper",
+  "$schema": "https://mdz-format.org/schemas/profile.schema.json",
+  "id": "https://example.org/profiles/article/v1",
+  "name": "Article",
   "version": "1.0.0",
-  "required_sections": [
-    { "heading_pattern": "^Abstract$", "level": 1 },
-    { "heading_pattern": "^Introduction$", "level": 1 },
-    { "heading_pattern": "^Methods$", "level": 1 },
-    { "heading_pattern": "^Results$", "level": 1 },
-    { "heading_pattern": "^Discussion$", "level": 1 },
-    { "heading_pattern": "^References$", "level": 1 }
-  ],
-  "required_manifest_fields": [
-    "document.authors",
-    "document.keywords",
-    "document.license"
-  ],
-  "required_extensions": ["math", "footnotes"],
-  "recommended_extensions": ["cell"],
+  "required_manifest_fields": ["document.authors"],
+  "required_extensions": [],
   "validation_rules": [
-    { "rule": "min_authors", "value": 1 },
-    { "rule": "require_doi_in_keywords_or_custom", "value": true }
+    { "rule": "min_authors", "value": 1 }
   ]
 }
 ```
 
+Profile identifiers are stable identifiers. Readers can resolve the
+four bundled profiles locally. Tools checking only a subset of a
+profile's rules MUST identify that subset and MUST NOT report full
+conformance based solely on field presence.
+
 ### 13.4 Reference Profiles (mdz-format.org/profiles/)
 
-The v2.0 draft includes four [reference profiles](profiles/).
+This edition includes four [reference profiles](profiles/).
 
 - `mdz-core/v1` — baseline archive structure
 - `mdz-advanced/v1` — integrity, signatures and provenance
@@ -927,7 +998,7 @@ Additional community profiles (recipe, contract, slide-deck, etc.) MAY be regist
 
 ---
 
-## 14. Rich Accessibility Model (NEW in v2.0)
+## 14. Rich Accessibility Model
 
 ### 14.1 Overview
 
@@ -936,21 +1007,23 @@ v1.1 supported only `alt_text` on images and `captions[]` on video. v2.0 elevate
 ### 14.2 Document-Level `document.accessibility`
 
 ```json
-"document": {
-  "accessibility": {
-    "summary": "All video includes captions and audio descriptions. Images have long descriptions. Math equations include MathML fallbacks.",
-    "reading_level": "grade-11",
-    "content_warnings": ["medical-imagery", "loud-audio"],
-    "features": [
-      "captions",
-      "audio-description",
-      "sign-language",
-      "long-description",
-      "mathml",
-      "structural-navigation"
-    ],
-    "hazards": [],
-    "api_compliance": ["WCAG-2.2-AA"]
+{
+  "document": {
+    "accessibility": {
+      "summary": "All video includes captions and audio descriptions. Images have long descriptions. Math equations include MathML fallbacks.",
+      "reading_level": "grade-11",
+      "content_warnings": ["medical-imagery", "loud-audio"],
+      "features": [
+        "captions",
+        "audio-description",
+        "sign-language",
+        "long-description",
+        "mathml",
+        "structural-navigation"
+      ],
+      "hazards": [],
+      "api_compliance": ["WCAG-2.2-AA"]
+    }
   }
 }
 ```
@@ -978,7 +1051,7 @@ Each asset type MAY carry an `accessibility` object. Common fields:
 Math directives SHOULD include a MathML alternative:
 
 ```markdown
-::math[tex="E = mc^2" mathml="<math><mi>E</mi><mo>=</mo>..."]
+::math[tex="E = mc^2" mathml="<math><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn>2</mn></msup></math>"]
 ```
 
 When MathML is absent, viewers MUST provide at least the source TeX as accessible text.
@@ -986,12 +1059,12 @@ When MathML is absent, viewers MUST provide at least the source TeX as accessibl
 ### 14.5 Conformance
 
 - Writers targeting WCAG 2.2 AA MUST populate `document.accessibility.features` honestly.
-- Viewers at Level ≥ 3 MUST surface accessibility metadata in their UI.
+- All viewers MUST expose essential metadata (§19.3). Level 3 and above MUST also provide access to the complete accessibility declaration.
 - Claims in `api_compliance` without matching feature declarations MAY be flagged as invalid by validators.
 
 ---
 
-## 15. Provenance and Fork Graph (NEW in v2.0)
+## 15. Provenance and Fork Graph
 
 ### 15.1 Overview
 
@@ -1000,11 +1073,13 @@ v1.1 version history is strictly linear (each version has one `parent_version`).
 ### 15.2 `document.derived_from[]`
 
 ```json
-"document": {
-  "derived_from": [
-    { "id": "urn:mdz:doc:upstream-abc", "version": "2.1.0", "relation": "fork" },
-    { "id": "urn:mdz:doc:other-branch-xyz", "version": "1.3.2", "relation": "merge-source" }
-  ]
+{
+  "document": {
+    "derived_from": [
+      { "id": "urn:mdz:doc:upstream-abc", "version": "2.1.0", "relation": "fork" },
+      { "id": "urn:mdz:doc:other-branch-xyz", "version": "1.3.2", "relation": "merge-source" }
+    ]
+  }
 }
 ```
 
@@ -1030,17 +1105,23 @@ v1.1's single `parent_version` is extended to `parent_versions` (array). Viewers
 
 ### 15.4 Optional `history/graph.json`
 
-A full DAG representation suitable for rendering fork/merge history:
+The optional graph MUST be an object with `nodes` and `edges` arrays.
+Every node MUST have a unique nonempty string `id`. Edges MUST use
+`from` and `to` IDs and form a directed acyclic graph.
+Each edge MUST reference two existing nodes and point from parent
+to child. A minimal fork and merge example follows.
 
 ```json
 {
   "schema_version": "1.0.0",
   "nodes": [
-    { "id": "v1.0.0", "version": "1.0.0", "timestamp": "..." },
-    { "id": "v1.5.0-feature", "version": "1.5.0-feature-branch", "timestamp": "..." }
+    { "id": "v1.0.0", "version": "1.0.0", "timestamp": "2026-04-01T00:00:00Z" },
+    { "id": "v1.5.0-feature", "version": "1.5.0-feature-branch", "timestamp": "2026-04-14T00:00:00Z" },
+    { "id": "v2.0.0", "version": "2.0.0", "timestamp": "2026-04-24T14:30:00Z" }
   ],
   "edges": [
     { "from": "v1.0.0", "to": "v1.5.0-feature", "type": "fork" },
+    { "from": "v1.0.0", "to": "v2.0.0", "type": "merge" },
     { "from": "v1.5.0-feature", "to": "v2.0.0", "type": "merge" }
   ]
 }
@@ -1054,7 +1135,7 @@ A full DAG representation suitable for rendering fork/merge history:
 
 ---
 
-## 16. Multi-Signature + Decentralized Identity (NEW in v2.0)
+## 16. Multi-Signature + Decentralized Identity
 
 ### 16.1 Overview
 
@@ -1062,28 +1143,36 @@ v1.1's single `security.signature` is replaced with `security.signatures[]`, ena
 
 ### 16.2 `security.signatures[]`
 
+This section defines the interchange of signature metadata and the
+chain check. It does not standardize a signing payload or trust policy.
+The following signature values are placeholders. They establish no
+identity or authenticity.
+
 ```json
-"security": {
-  "signatures": [
-    {
-      "role": "author",
-      "signer": { "name": "Alice", "did": "did:web:alice.example.com", "key_id": "k1" },
-      "algorithm": "Ed25519",
-      "scope": "full-archive",
-      "canonicalization": "jcs",
-      "timestamp": "2026-04-24T14:30:00Z",
-      "signature": "..."
-    },
-    {
-      "role": "reviewer",
-      "signer": { "name": "Bob", "did": "did:key:z6Mk..." },
-      "algorithm": "Ed25519",
-      "scope": "manifest-only",
-      "canonicalization": "jcs",
-      "timestamp": "2026-04-24T16:00:00Z",
-      "signature": "..."
-    }
-  ]
+{
+  "security": {
+    "signatures": [
+      {
+        "role": "author",
+        "signer": { "name": "Alice", "did": "did:web:alice.example.com", "key_id": "k1" },
+        "algorithm": "Ed25519",
+        "scope": "full-archive",
+        "canonicalization": "jcs",
+        "timestamp": "2026-04-24T14:30:00Z",
+        "signature": "ZXhhbXBsZQ=="
+      },
+      {
+        "role": "reviewer",
+        "signer": { "name": "Bob", "did": "did:web:reviewer.example.org" },
+        "algorithm": "Ed25519",
+        "scope": "manifest-only",
+        "canonicalization": "jcs",
+        "timestamp": "2026-04-24T16:00:00Z",
+        "prev_signature": "sha256:47e56b523b987cc93f24d84221be369130e713f07eb54111bf468ff2ee3eda87",
+        "signature": "ZXhhbXBsZQ=="
+      }
+    ]
+  }
 }
 ```
 
@@ -1100,14 +1189,10 @@ v1.1's single `security.signature` is replaced with `security.signatures[]`, ena
 
 ### 16.3 Signature Chains
 
-Signatures MAY depend on each other via `prev_signature` (hash of the prior signature entry). This creates a chain where the reviewer's signature covers the author's signature:
-
-```json
-{
-  "role": "reviewer",
-  "prev_signature": "sha256:<v2 chain hash of author signature entry>"
-}
-```
+The two signature forms are mutually exclusive. The plural form is a
+nonempty, ordered array. The first entry MUST omit `prev_signature`.
+Each subsequent entry MUST set it to the §16.3.1 digest of the immediately
+preceding entry. Never sort the entries before checking the chain.
 
 #### 16.3.1 Chain hash construction (v2)
 
@@ -1128,17 +1213,17 @@ Where `canonical_json(prev_entry)` is the UTF-8 JSON encoding of:
 }
 ```
 
-with keys in lexicographic order, no whitespace, and missing fields encoded as the empty string. All four values are plain strings, so JCS's number-formatting and unicode-normalization rules do not apply.
+Serialize these four string fields using JCS in the order shown,
+with absent fields set to the empty string and no Unicode normalization.
+Use the literal domain tag above with no trailing space or newline.
+Earlier hashes covering just the signature value MUST NOT pass a v2
+chain check. The [test vector](integrity-vectors.json) includes a previous
+entry with no timestamp and its expected `prev_signature`.
 
-The leading domain tag `mdz-sig-chain-v2|` ensures that the same byte sequence cannot be reused as a pre-image of an unrelated protocol step or of the deprecated v1 chain construction.
-
-The earlier v1 chain construction (`sha256(prev_entry.signature)` of the opaque signature bytes alone) was vulnerable to a graft attack: an attacker could lift a leaf signature off a different document and the chain would still link. v1 chain values MUST NOT be accepted by v2 verifiers — the domain tag's presence in the v2 input guarantees the two constructions cannot collide.
-
-Reference implementations:
-- TypeScript / Node CLI: `cli/src/commands/verify.js::sigChainPrevHashV2`
-- Rust: `bindings/rust/src/lib.rs::sig_chain_prev_hash_v2`
-
-The two MUST stay in lockstep; the parity harness `tests/parity/rust_ts_manifest_parity.py` compares hashes computed by both implementations against shared fixtures.
+A chain check binds only this four-field projection. It cannot prove
+authorship, timestamp validity, completeness, coverage or trust. See
+`sigChainPrevHashV2` in `cli/src/commands/verify.ts` and
+`sig_chain_prev_hash_v2` in `bindings/rust/src/lib.rs`.
 
 ### 16.4 DID Support
 
@@ -1149,17 +1234,25 @@ DID method's resolver.
 ### 16.5 Backward Compat
 
 - `security.signature` (singular v1.1 field) is DEPRECATED but still accepted.
-- Viewers encountering a v1.1 `signature` object SHOULD treat it as `signatures[0]` with `role: "author"` and `scope: "manifest-only"`.
+- A reader MAY display a v1.1 signer as legacy metadata. It MUST NOT
+  infer a verified scope, role or identity from that field.
 
 ### 16.6 Conformance
 
-- Writers SHOULD emit `signatures[]` with at least `role` and `algorithm`.
-- Viewers MUST verify signatures if they display a "signed" indicator.
-- Viewers SHOULD display ALL signatures when multiple are present with their roles.
+- New signature entries MUST include `role`, `signer.name`, `algorithm`
+  and `signature`. Encode signature bytes in standard padded Base64.
+- A verifier needs an agreed signing profile specifying the exact bytes
+  covered by each scope, signature encoding and key trust policy. A reader
+  without that profile or a trusted key MUST label the result unverified.
+  It MUST NOT display a signed or trusted indicator based on structural
+  validity, a matching digest or the presence of a DID.
+- Readers SHOULD display all declared signers, roles, scopes and verification
+  outcomes. [Detached annotation signatures](annotations.md) are independent
+  of archive signatures.
 
 ---
 
-## 17. Responsive Variants + Content Negotiation (NEW in v2.0)
+## 17. Responsive Variants + Content Negotiation
 
 ### 17.1 Overview
 
@@ -1211,38 +1304,46 @@ Viewers select the best variant per:
 `content.variants[]`:
 
 ```json
-"content": {
-  "variants": [
-    { "id": "default", "entry_point": "document.md", "audience": "general" },
-    { "id": "short", "entry_point": "variants/short/document.md", "audience": "executive-summary" },
-    { "id": "technical", "entry_point": "variants/technical/document.md", "audience": "specialist" }
-  ]
+{
+  "content": {
+    "variants": [
+      { "id": "default", "entry_point": "document.md", "audience": "general" },
+      { "id": "short", "entry_point": "variants/short/document.md", "audience": "executive-summary" },
+      { "id": "technical", "entry_point": "variants/technical/document.md", "audience": "specialist" }
+    ]
+  }
 }
 ```
 
-Viewers MAY present a chooser; default is the first entry or the one with `id: "default"`.
-
-Variants MAY reference the same assets but with different Markdown. Think of them as different "cuts" of the same content.
+Variant IDs MUST be unique nonempty strings. A viewer offering variant
+selection tries an explicit ID first, then the ID `default`, then the
+first listed variant. Without a match or variant support the primary
+entry point remains usable.
 
 ### 17.4 Combining with Locales
 
-A document MAY have BOTH variants and locales. The resolution order is:
-
-1. Locale match first (§8.4)
-2. Variant selection within the chosen locale
-3. Asset-variant selection within the chosen document
+1. Select the locale per §8.4.
+2. Document variants apply to the default locale or a document with no
+   locale bundle. For any other locale keep the localized entry point.
+3. For an asset, prefer a matching locale alternative. Otherwise select a
+   supported variant appropriate for the media conditions, MIME type and
+   pixel density. Keep the primary asset as fallback.
 
 ### 17.5 Conformance
 
-- Writers MAY provide variants. OPTIONAL.
+- Writers MAY provide variants.
 - Viewers at Level ≥ 2 SHOULD respect `media_conditions` and `formats`.
 - Viewers that do not support variants MUST fall back to the default asset path.
 
 ---
 
-## 18. MIME Types and File Associations (unchanged from v1.1)
+## 18. MIME Types and File Associations
 
-See v1.1 §8 for MIME types, file extensions, and embedded-MIME inventory. v2.0 adds no new embedded MIME types; the container extension is `.mdz`.
+Use the extension `.mdz` and the proposed media type
+`application/vnd.mdz-container+zip`. The ZIP signature alone is insufficient
+for identification. Check the root manifest and version before opening.
+See v1.1 §8 for the embedded media type inventory and the
+[compatibility rules](compatibility.md) for older input.
 
 ---
 
@@ -1254,9 +1355,9 @@ See v1.1 §8 for MIME types, file extensions, and embedded-MIME inventory. v2.0 
 | ----- | ------------- | ------------------------------------------------------------------------------------------- |
 | 0     | Basic         | Markdown rendering, standard images, default locale                                         |
 | 1     | Media         | Level 0 + video/audio playback, PDF embedding, cached cell outputs                          |
-| 2     | Interactive  | Level 1 + 3D models, data visualization, scripts, responsive variants, locale preference    |
+| 2     | Interactive  | Level 1 + 3D models, data visualization, scripts, variants, locale preference, local includes    |
 | 3     | Collaborative | Level 2 + annotations, version history, real-time sync, accessibility surfacing             |
-| 4     | Advanced      | Level 3 + alignment attributes, custom styling, transclusion, multi-signature verification  |
+| 4     | Advanced      | Level 3 + alignment attributes, custom styling, external include policy, signature verification  |
 | 5     | Notebook      | Level 4 + kernel execution, live cell re-run, fork graph visualization                      |
 
 ### 19.2 Graceful Degradation (unchanged baseline from v1.1)
@@ -1264,11 +1365,11 @@ See v1.1 §8 for MIME types, file extensions, and embedded-MIME inventory. v2.0 
 v1.1 rules retained. v2.0 additions:
 
 - Unsupported locale → render default locale
-- Unsupported variant → render first variant listed
-- Unsupported `::include` → render as link
+- Unsupported variant → use the primary path for the selected locale
+- Unsupported `::include` → show the labelled fallback (§12.6)
 - Unsupported `::cell` → render source code as fenced code block with cached output inline
-- Unsupported content-addressed path → fall back to human-readable path
-- Multi-signature → show "signed by N parties" summary; click for details
+- Unsupported content-addressed path → use a declared identical human-readable copy if available
+- Multi-signature → show the declared signers and their verification status (§16.6)
 
 ### 19.3 Accessibility (extends v1.1 §9.3)
 
@@ -1279,9 +1380,11 @@ Viewers MUST:
 3. Support keyboard navigation
 4. Provide alternative text for all images
 5. Support captions/transcripts for audio/video
-6. **NEW**: Surface `document.accessibility.features` and `content_warnings`
-7. **NEW**: Offer to render long descriptions when present
-8. **NEW**: For `api_compliance` claims, verify the declared features are present
+6. Surface `document.accessibility.features` and `content_warnings`
+7. Offer to render long descriptions when present
+8. Distinguish author claims in `api_compliance` from verified accessibility.
+   Flag missing resources for declared features. A successful structural
+   check alone cannot demonstrate WCAG compliance.
 
 ---
 
@@ -1293,14 +1396,14 @@ A conforming v2.0 MDZ document MUST:
 
 1. Be a valid ZIP archive.
 2. Contain `manifest.json` at the root with all required fields (§3.2).
-3. Contain the file(s) specified in `content.entry_point` (or per locale/variant resolution).
-4. Use valid paths for all asset references.
+3. Contain the primary entry point and every declared locale and variant entry point.
+4. Use valid paths for all members and resolve the declared assets (§2).
 5. Emit the normative archive ordering (§10.2).
-6. Use valid v1.1-style attribute syntax for alignment (unchanged).
+6. Use valid v1.1-style attribute syntax for alignment.
 
 A conforming v2.0 MDZ document SHOULD:
 
-1. Include `content_hash` for all assets (in addition to or instead of `checksum`).
+1. Include `content_hash` for all assets.
 2. Include `document.accessibility.features` matching the actual content.
 3. Declare all transclusion targets in `content.includes[]`.
 4. Include a cached output for every `::cell` (graceful degradation).
@@ -1310,7 +1413,7 @@ A conforming v2.0 MDZ document SHOULD:
 
 A conforming v2.0 viewer MUST:
 
-1. Parse and validate `manifest.json` against the v2.0 schema.
+1. Parse and validate `manifest.json` using §3 and the applicable schema.
 2. Render CommonMark markdown including the v1.1 extensions.
 3. Accept v1.1 documents (backward compat).
 4. Provide graceful degradation for unsupported features.
@@ -1320,7 +1423,7 @@ A conforming v2.0 viewer MUST:
 A conforming v2.0 viewer SHOULD:
 
 1. Respect user locale preference (§8.4).
-2. Verify signatures when asked to display signed-status.
+2. Offer signature verification when the applicable signing profile is supported (§16.6).
 3. Display `document.accessibility` information.
 4. Resolve internal transclusions (§12.4).
 5. Fall back gracefully on unsupported asset variants.
@@ -1347,26 +1450,33 @@ Alignment fixture tests from v1.1 (`tests/alignment/`) MUST continue to pass aga
 
 ## 21. Migration Guide: v1.1 → v2.0
 
-### 21.1 What works unchanged
+### 21.1 Reading existing archives
 
-- All v1.1 syntax (directives, alignment, block attributes, containers).
-- The manifest schema: a v1.1 manifest with `mdz_version` updated to `"2.0.0"` is valid.
-- All v1.1 CI checks, validators, and fixtures.
+Keep v1.1 archives in their original version when only reading them.
+The directive, alignment, block attribute and container syntax continues
+to work. Follow the [reader compatibility rules](compatibility.md).
 
-### 21.2 Recommended migrations
+### 21.2 Creating a v2.0 revision
 
-When updating a v1.1 document to v2.0:
+1. Preserve the original. Validate it under its original edition and
+   verify protected bytes before making changes.
+2. Write a canonical `mdz_version` of `"2.0.0"` in the new copy and
+   update the schema URI if present. Check every local path and target.
+3. Recompute asset hashes under `content_hash` and recalculate
+   `document.content_id` if supplied. Check profiles, locale defaults
+   and any accessibility declarations against the new content.
+4. Obtain fresh signatures for changed signed content or clearly mark
+   the new copy unsigned. Recompute the manifest checksum last (§9.6).
+5. Order ZIP members per §10.2 and validate the resulting archive.
 
-1. Bump `mdz_version` to `"2.0.0"`.
-2. Rename `security.signature` → `security.signatures[]` (wrap in array; move `signed_by` → `signer`).
-3. Rename asset `checksum` → `content_hash` (keeping `checksum` as an alias if writers still emit both).
-4. If documenting accessibility: populate `document.accessibility`.
-5. If the document is a known type: declare `document.profile`.
-6. If the archive is large: verify writer emits normative ordering (§10.2).
+### 21.3 Compatibility limits
 
-### 21.3 Breaking changes
-
-**None.** v2.0 is intentionally backward-compatible. Future versions may deprecate v1.1 fields after a grace period.
+Changing the version string alone does not ensure conformance.
+A v1.1 archive can use a different ZIP order or fields that require
+migration. Readers of earlier 2.0 drafts may encounter unordered
+archives, conflicting digests or obsolete chain links. Report these
+conditions and preserve the original data. Never silently upgrade
+a failed integrity check to a success.
 
 ---
 
@@ -1383,7 +1493,9 @@ Reference implementations and example v2.0 documents are under
 
 ## Appendix C: Changelog
 
-### Version 2.0.0 (Draft)
+### Version 2.0.0 (Release Candidate 1)
+
+The [release notes](RELEASE-v2.0.md) record changes since the draft.
 
 - **Added** internationalization (§8): `content.locales` multi-locale bundle, per-asset locale alternatives, locale fallback resolution
 - **Added** content-addressed storage (§9): `assets/by-hash/` layout, `content_hash` on assets, `document.content_id`
@@ -1394,7 +1506,7 @@ Reference implementations and example v2.0 documents are under
 - **Added** rich accessibility model (§14): `document.accessibility` top-level, per-asset accessibility objects, MathML fallbacks, audio/sign-language tracks
 - **Added** provenance and fork graph (§15): `derived_from[]`, multi-parent versions, optional `graph.json`
 - **Added** multi-signature + DID identity (§16): `security.signatures[]` array, signature chains, DID-based signer identity
-- **Changed (draft, 2026-05-01)** signature-chain `prev_signature` construction (§16.3.1) — domain-separated canonical encoding `b"mdz-sig-chain-v2|" || canonical_json({algorithm, signature, signer_did, timestamp})`. The earlier `sha256(prev.signature)` form was graft-vulnerable. v2.0 is still draft; this is a normative pre-1.0 spec change with no released downstream consumers.
+- **Changed (draft, 2026-05-01)** signature-chain `prev_signature` construction (§16.3.1) — domain-separated canonical encoding `b"mdz-sig-chain-v2|" || canonical_json({algorithm, signature, signer_did, timestamp})`. This replaces the earlier draft’s signature-only link.
 - **Added** responsive variants (§17): asset `variants[]`, document `content.variants[]`, media-condition and format selection
 - **Deprecated** asset `checksum` in favor of `content_hash` (both still accepted)
 - **Deprecated** `security.signature` (singular) in favor of `security.signatures[]` (both still accepted)

@@ -13,7 +13,7 @@ MDZ uses standard ZIP (PKZIP) format with these requirements:
 | Compression | STORE (method 0) or DEFLATE (method 8) |
 | Magic bytes | `PK\x03\x04` (0x504B0304) |
 | Encryption | Not supported |
-| ZIP64 | Supported for files >4GB |
+| ZIP64 | Reader support varies. Check implementation limits. |
 | Comments | Ignored by readers |
 
 **Detecting an archive**
@@ -52,88 +52,25 @@ All paths inside the archive:
 
 ## Manifest Schema
 
-### Complete Field Reference
+### MDZ v2.0
+
+The [v2.0 specification](../spec/MDZ_FORMAT_SPECIFICATION_v2.0.md)
+and [JSON Schema](../spec/manifest-v2.schema.json) define the fields.
+Place the manifest first and primary Markdown next. Follow §10.2 for
+locales, variants, styles, annotations, data, fonts and remaining media.
+Validate local header offsets independently of central-directory order.
+A complete minimal example follows.
 
 ```json
 {
-  "mdz_version": "1.0.0",
-
+  "mdz_version": "2.0.0",
   "document": {
     "id": "550e8400-e29b-41d4-a716-446655440000",
     "title": "Document Title",
-    "subtitle": "Optional Subtitle",
-    "description": "Brief description",
-    "authors": [
-      {
-        "name": "Author Name",
-        "email": "author@example.com",
-        "url": "https://author.example.com",
-        "role": "author",
-        "organization": "Organization Name"
-      }
-    ],
-    "contributors": [],
     "created": "2026-01-10T12:00:00Z",
-    "modified": "2026-01-10T14:30:00Z",
-    "published": "2026-01-10T14:30:00Z",
-    "version": "1.2.0",
-    "language": "en-US",
-    "license": {
-      "type": "CC-BY-4.0",
-      "url": "https://creativecommons.org/licenses/by/4.0/"
-    },
-    "copyright": "© 2026 Author Name",
-    "keywords": ["tag1", "tag2"],
-    "category": "technical-documentation",
-    "subject": "Software Specification",
-    "cover_image": "assets/images/cover.png"
+    "modified": "2026-01-10T14:30:00Z"
   },
-
-  "content": {
-    "entry_point": "document.md",
-    "format": "commonmark",
-    "extensions": ["tables", "footnotes", "strikethrough", "task_lists"],
-    "word_count": 1500,
-    "reading_time_minutes": 8
-  },
-
-  "assets": [
-    {
-      "path": "assets/images/figure.png",
-      "type": "image/png",
-      "size": 12345,
-      "hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "metadata": {
-        "alt_text": "Description",
-        "width": 800,
-        "height": 600
-      }
-    }
-  ],
-
-  "rendering": {
-    "theme": "light",
-    "custom_css": "styles/theme.css",
-    "syntax_highlighting": "github",
-    "math_renderer": "katex"
-  },
-
-  "history": {
-    "tracking_enabled": true,
-    "versions_file": "history/versions.json"
-  },
-
-  "annotations": {
-    "enabled": true,
-    "file": "annotations/annotations.json"
-  },
-
-  "extensions": {
-    "custom-extension": {
-      "version": "1.0.0",
-      "config": {}
-    }
-  }
+  "content": { "entry_point": "document.md" }
 }
 ```
 
@@ -144,17 +81,16 @@ All paths inside the archive:
 Semantic version of the MDZ specification this document conforms to.
 
 ```
-mdz_version: "1.0.0"
+mdz_version: "2.0.0"
            │  │  │
            │  │  └─ Patch: backward-compatible bug fixes
            │  └─ Minor: backward-compatible additions
            └─ Major: breaking changes
 ```
 
-**Compatibility rules:**
-- Readers SHOULD attempt to read documents with higher minor/patch versions
-- Readers MAY reject documents with higher major versions
-- Writers MUST use the lowest version that supports all used features
+Use the [reader compatibility rules](../spec/compatibility.md).
+Validate 1.x and 2.0.x against their respective schemas. Treat unknown
+versions as unsupported.
 
 #### document.id
 
@@ -175,20 +111,9 @@ Format: xxxxxxxx-xxxx-Mxxx-Nxxx-xxxxxxxxxxxx
 
 #### Timestamps
 
-All timestamps use ISO 8601 format with UTC timezone:
-
-```
-2026-01-10T14:30:00Z
-│          │        │
-│          │        └─ UTC indicator (required)
-│          └─ Time (HH:MM:SS)
-└─ Date (YYYY-MM-DD)
-```
-
-**Precision:**
-- Minimum: seconds (`2026-01-10T14:30:00Z`)
-- Optional: milliseconds (`2026-01-10T14:30:00.123Z`)
-- Maximum: microseconds (`2026-01-10T14:30:00.123456Z`)
+Use RFC 3339 date-times. Include a time zone, such as
+`2026-01-10T14:30:00Z` or `2026-01-10T15:30:00+01:00`.
+Fractional seconds are optional.
 
 #### document.language
 
@@ -219,21 +144,22 @@ Semantic version for document content (distinct from `mdz_version`):
 
 ### Asset Entry Structure
 
+An entry in `assets.images[]` can include the following metadata.
+
 ```json
 {
   "path": "assets/images/photo.jpg",
-  "type": "image/jpeg",
-  "size": 245678,
-  "hash": "sha256:abc123...",
-  "metadata": {
-    "alt_text": "A scenic mountain view",
-    "width": 1920,
-    "height": 1080,
-    "caption": "Photo taken at Mount Example",
-    "credit": "Photographer Name"
-  }
+  "mime_type": "image/jpeg",
+  "size_bytes": 245678,
+  "alt_text": "A scenic mountain view",
+  "width": 1920,
+  "height": 1080,
+  "credit": "Photographer Name"
 }
 ```
+
+For new files include `content_hash` computed from the uncompressed
+file bytes. See the [test vector](../spec/integrity-vectors.json).
 
 ### MIME Type Reference
 
@@ -276,11 +202,9 @@ sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 └─ Algorithm identifier
 ```
 
-**Supported algorithms:**
-- `sha256` (recommended)
-- `sha384`
-- `sha512`
-- `md5` (legacy, not recommended)
+The three algorithms are `sha256`, `sha512` and `blake3` (32 bytes).
+Read §9 before verifying `document.content_id` or the manifest checksum.
+The archive signature chain is a separate check under §16.
 
 ---
 
@@ -604,13 +528,13 @@ If executing `scripts/` content:
 | Path separators | Always use forward slash (`/`) |
 | Case sensitivity | Treat paths as case-sensitive |
 | Character encoding | UTF-8 without BOM |
-| Timestamps | UTC timezone (Z suffix) |
+| Timestamps | RFC 3339 with a time zone |
 
 ### Graceful Degradation
 
 Readers encountering unknown content should:
 
-1. **Unknown `mdz_version`**: Warn and attempt to read
+1. **Unknown `mdz_version`**: Report an unsupported edition
 2. **Unknown directives**: Display inline content as text
 3. **Missing assets**: Show placeholder, continue rendering
 4. **Unknown metadata fields**: Ignore and preserve
@@ -620,7 +544,7 @@ Readers encountering unknown content should:
 
 ## Reference
 
-- [MDZ Format Specification](../spec/MDZ_FORMAT_SPECIFICATION.md) - Authoritative reference
+- [MDZ Format Specification](../spec/MDZ_FORMAT_SPECIFICATION_v2.0.md) - Authoritative reference
 - [Implementation Guide](implementation-guide.md) - Building readers/writers
 - [W3C Web Annotation](https://www.w3.org/TR/annotation-model/) - Annotation format
 - [CommonMark](https://commonmark.org/) - Markdown specification

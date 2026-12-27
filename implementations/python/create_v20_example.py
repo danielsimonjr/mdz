@@ -21,9 +21,7 @@ import hashlib
 import io
 import json
 import sys
-import uuid
 import zipfile
-from datetime import datetime, timezone
 from pathlib import Path
 
 if sys.platform == "win32" and hasattr(sys.stdout, "buffer"):
@@ -34,16 +32,37 @@ if sys.platform == "win32" and hasattr(sys.stdout, "buffer"):
 # ---------------------------------------------------------------------------
 
 
-def iso_now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def sha256_hash(data: bytes) -> str:
     return f"sha256:{hashlib.sha256(data).hexdigest()}"
 
 
-def new_uuid() -> str:
-    return str(uuid.uuid4())
+def fixture_jcs(value: dict) -> bytes:
+    """JCS for this example's ASCII keys and exact integer values (§9.6)."""
+    def check(item: object) -> None:
+        if isinstance(item, dict):
+            for key, child in item.items():
+                if not key.isascii():
+                    raise ValueError("Non-ASCII keys need a UTF-16 key sorter")
+                check(child)
+        elif isinstance(item, list):
+            for child in item:
+                check(child)
+        elif isinstance(item, float) or isinstance(item, int) and abs(item) >= 2**53:
+            raise ValueError("Use an RFC 8785 number serializer for this value")
+
+    check(value)
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def sig_chain_prev_hash_v2(previous: dict) -> str:
+    """Link two signature entries using the four string fields in §16.3.1."""
+    fields = {
+        "algorithm": previous.get("algorithm", ""),
+        "signature": previous.get("signature", ""),
+        "signer_did": previous.get("signer", {}).get("did", ""),
+        "timestamp": previous.get("timestamp", ""),
+    }
+    return sha256_hash(b"mdz-sig-chain-v2|" + fixture_jcs(fields))
 
 
 # ---------------------------------------------------------------------------
@@ -53,7 +72,11 @@ def new_uuid() -> str:
 # Tiny 1x1 PNG (base64-free; raw bytes)
 PNG_1x1 = bytes.fromhex(
     "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
-    "0000000d49444154789c626001000000050001e0fa8e6c0000000049454e44ae426082"
+    "0000000d4944415408d76310e9e8f80f0003fc02241e715c230000000049454e44ae426082"
+)
+PNG_2x2 = bytes.fromhex(
+    "89504e470d0a1a0a0000000d494844520000000200000002080600000072b60d24"
+    "000000144944415408d76314e9e8f8cfc0c0c0c0c40005001ff4022770696ab40000000049454e44ae426082"
 )
 
 # Tiny CSV
@@ -74,6 +97,29 @@ MD_DEFAULT_EN = """\
 This document exercises every major v2.0 feature. See the manifest for
 the machine-readable metadata backing each section.
 
+# Overview
+
+This fictional API returns annual measurements and a teal status indicator.
+The archive includes a sample response and cached output for offline use.
+The two signatures illustrate chain linking only. Their values are placeholders.
+
+# Authentication
+
+These public, read-only endpoints require no credentials.
+
+# Endpoints
+
+| Method | Route | Response |
+| --- | --- | --- |
+| GET | `/measurements` | Yearly measurements in CSV format |
+| GET | `/status` | A teal PNG when data is available |
+
+# Errors
+
+Unknown routes return HTTP 404. Unavailable data returns HTTP 503.
+
+# Examples
+
 ## Section 1 — Transclusion
 
 ::include[path="legal-boilerplate.md"]
@@ -82,26 +128,25 @@ the machine-readable metadata backing each section.
 
 ::cell{language="python" kernel="python3" execution_count=1}
 ```python
-import numpy as np
-x = np.linspace(0, 2*np.pi, 100)
-y = np.sin(x)
-print(f"mean={y.mean():.6f}")
+import csv
+from IPython.display import Image, display
+with open("assets/data/measurements.csv", encoding="utf-8") as measurements:
+    print("total =", sum(int(row["value"]) for row in csv.DictReader(measurements)))
+display(Image(filename="assets/images/cell-fig.png"))
 ```
 
 ::output{type="text"}
-```
-mean=-0.000000
+```text
+total = 47
 ```
 
 ::output{type="image" mime="image/png" src="assets/images/cell-fig.png"}
 
 ## Section 3 — Responsive Figure
 
-![Sine wave plot](assets/images/cell-fig.png)
+![Teal status indicator](assets/images/cell-fig.png)
 
-The image above has multiple variants declared in the manifest
-(`assets.images[].variants[]`): AVIF + WebP alternative formats, and
-a high-density `@2x` variant.
+The manifest declares a high-density `@2x` variant for this status indicator.
 
 ## Section 4 — Data with Schema
 
@@ -109,8 +154,7 @@ a high-density `@2x` variant.
 
 ## Section 5 — Accessibility Notes
 
-See `document.accessibility` for: WCAG-2.2-AA compliance claim,
-reading level, feature list, and content warnings (none declared).
+See `document.accessibility` for a summary, reading level and feature list.
 
 ## Section 6 — Derived From
 
@@ -170,11 +214,10 @@ document. For the full walkthrough, switch to the default variant.
 
 
 def build_manifest(now: str, doc_id: str, content_id: str) -> dict:
-    png_hash = sha256_hash(PNG_1x1)
     csv_hash = sha256_hash(CSV_SAMPLE)
     cell_hash = sha256_hash(CELL_OUTPUT_PNG)
 
-    return {
+    manifest = {
         "$schema": "https://mdz-format.org/schemas/manifest-v2.schema.json",
         "mdz_version": "2.0.0",
 
@@ -218,20 +261,17 @@ def build_manifest(now: str, doc_id: str, content_id: str) -> dict:
             # §14
             "accessibility": {
                 "summary": (
-                    "Every image has alt text and a long description; the data asset "
-                    "includes a sonification; the computational cell has a cached "
+                    "The image has alt text and a long description. "
+                    "The computational cell has cached "
                     "text + image output so re-execution is optional."
                 ),
                 "reading_level": "grade-11",
                 "content_warnings": [],
                 "features": [
-                    "captions",
                     "long-description",
                     "structural-navigation",
-                    "sonification",
                 ],
                 "hazards": ["none"],
-                "api_compliance": ["WCAG-2.2-AA"],
             },
         },
 
@@ -298,20 +338,24 @@ def build_manifest(now: str, doc_id: str, content_id: str) -> dict:
                     "content_hash": cell_hash,
                     "width": 1,
                     "height": 1,
-                    "alt_text": "Sine wave plot (placeholder; 1x1 pixel for demo)",
+                    "alt_text": "Teal status indicator",
                     # §14.3
                     "accessibility": {
                         "long_description": (
-                            "A sine wave plot generated by numpy, showing one full period "
-                            "of sin(x) from 0 to 2π across 100 sample points. The mean "
-                            "is approximately zero as expected by symmetry."
+                            "A solid teal square indicates that data is available."
                         )
                     },
                     # §17.2
                     "variants": [
-                        {"path": "assets/images/cell-fig.avif", "mime_type": "image/avif", "formats": ["avif"]},
-                        {"path": "assets/images/cell-fig.webp", "mime_type": "image/webp", "formats": ["webp"]},
-                        {"path": "assets/images/cell-fig@2x.png", "density": "2x", "width": 2, "height": 2},
+                        {
+                            "path": "assets/images/cell-fig@2x.png",
+                            "mime_type": "image/png",
+                            "density": "2x",
+                            "width": 2,
+                            "height": 2,
+                            "size_bytes": len(PNG_2x2),
+                            "content_hash": sha256_hash(PNG_2x2),
+                        },
                     ],
                     # §8.3 — per-asset locale alternatives. The English
                     # alt-text lives on the parent entry; translations live
@@ -321,12 +365,12 @@ def build_manifest(now: str, doc_id: str, content_id: str) -> dict:
                         {
                             "tag": "es-ES",
                             "path": "assets/images/cell-fig.png",
-                            "alt_text": "Gráfica de onda sinusoidal (marcador de posición de demostración)",
+                            "alt_text": "Indicador de estado verde azulado",
                         },
                         {
                             "tag": "ja-JP",
                             "path": "assets/images/cell-fig.png",
-                            "alt_text": "正弦波プロット(デモ用プレースホルダー)",
+                            "alt_text": "青緑色のステータス表示",
                         },
                     ],
                 }
@@ -341,9 +385,6 @@ def build_manifest(now: str, doc_id: str, content_id: str) -> dict:
                     "columns": 2,
                     "has_header": True,
                     "encoding": "UTF-8",
-                    "accessibility": {
-                        "sonification": "assets/audio/measurements.sonification.mp3"
-                    },
                 }
             ],
         },
@@ -355,7 +396,7 @@ def build_manifest(now: str, doc_id: str, content_id: str) -> dict:
                     "id": "python3",
                     "language": "python",
                     "version": "3.11",
-                    "requirements": ["numpy>=1.25"],
+                    "requirements": ["ipython>=8"],
                 }
             ],
             "fallback_behavior": "show-cached-output",
@@ -399,10 +440,6 @@ def build_manifest(now: str, doc_id: str, content_id: str) -> dict:
                     "canonicalization": "jcs",
                     "timestamp": now,
                     "signature": "cmV2aWV3ZXItc2lnbmF0dXJlLXBsYWNlaG9sZGVyLWRlbW8tb25seQ==",
-                    "prev_signature": "sha256:"
-                    + hashlib.sha256(
-                        b"ZXhhbXBsZS1zaWduYXR1cmUtcGxhY2Vob2xkZXItbm90LXZlcmlmaWFibGU="
-                    ).hexdigest(),
                 },
             ],
             "permissions": {
@@ -414,18 +451,21 @@ def build_manifest(now: str, doc_id: str, content_id: str) -> dict:
             },
         },
     }
+    signatures = manifest["security"]["signatures"]
+    signatures[1]["prev_signature"] = sig_chain_prev_hash_v2(signatures[0])
+    # Serialize the complete manifest, including the chain, before adding its digest.
+    manifest["security"]["integrity"]["manifest_checksum"] = sha256_hash(fixture_jcs(manifest))
+    return manifest
 
 
 # ---------------------------------------------------------------------------
 # Archive assembly — respects §10 normative ordering
 # ---------------------------------------------------------------------------
 
-ORDERED_ENTRIES: list[tuple[str, bytes]] = []  # populated in main()
-
-
-def main() -> None:
-    now = iso_now()
-    doc_id = new_uuid()
+def main(out: Path | None = None) -> None:
+    # Keep the reference fixture stable across builds.
+    now = "2026-04-24T05:53:45Z"
+    doc_id = "225ac1a2-5f8d-4384-b3d9-ff56b79e15b4"
     # Content-addressed identifier = hash of the primary entry_point body.
     # Computed before manifest assembly so it can be embedded in the manifest.
     content_id = sha256_hash(MD_DEFAULT_EN.encode("utf-8"))
@@ -467,17 +507,18 @@ def main() -> None:
         ("legal-boilerplate.md", MD_LEGAL_BOILERPLATE.encode("utf-8")),
         # Text-like data next
         ("assets/data/measurements.csv", CSV_SAMPLE),
-        # Media in increasing size order (only one image here)
-        ("assets/images/cell-fig.png", CELL_OUTPUT_PNG),
+        # Media in increasing size order, breaking ties by path.
         # Content-addressed alias (§9.2) — byte-identical to the path above
         (f"assets/by-hash/sha256/{hashlib.sha256(CELL_OUTPUT_PNG).hexdigest()}.png", CELL_OUTPUT_PNG),
+        ("assets/images/cell-fig.png", CELL_OUTPUT_PNG),
+        ("assets/images/cell-fig@2x.png", PNG_2x2),
         # History
         ("history/versions.json", json.dumps(versions, indent=2).encode("utf-8")),
         ("history/graph.json", json.dumps(graph, indent=2).encode("utf-8")),
         ("history/snapshots/v1.0.0.md", MD_DEFAULT_EN.encode("utf-8")),
     ]
 
-    out = Path(__file__).resolve().parents[2] / "examples" / "v2" / "comprehensive.mdz"
+    out = out or Path(__file__).resolve().parents[2] / "examples" / "v2" / "comprehensive.mdz"
     out.parent.mkdir(parents=True, exist_ok=True)
 
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as mdz:

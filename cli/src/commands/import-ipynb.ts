@@ -197,6 +197,17 @@ function convertNotebook(nb, sourcePath) {
         warnings,
     });
 
+    if (assets.size) {
+        manifest.assets = {
+            images: Array.from(assets, ([path, bytes]) => ({
+                path,
+                mime_type: path.endsWith('.png') ? 'image/png' : 'image/jpeg',
+                size_bytes: bytes.length,
+                content_hash: `sha256:${crypto.createHash('sha256').update(bytes).digest('hex')}`,
+            })),
+        };
+    }
+
     return {
         markdown: mdSections.join('\n\n'),
         assets,

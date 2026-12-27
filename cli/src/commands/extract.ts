@@ -1,66 +1,30 @@
-/**
- * Extract command - Extracts MDZ contents to a folder
- */
-
 import fs from 'fs';
 import path from 'path';
 import chalk from 'chalk';
 import ora from 'ora';
 import AdmZip from 'adm-zip';
+import { validArchivePath } from '@mdz-format/validation/archive';
+import { localMembers } from '../lib/archive-output.js';
 
-/**
- * Validate one ZIP `entryName` for the path-traversal vectors a
- * Zip-Slip attack relies on. Mirrors the Rust binding's
- * `sanitize_archive_path` (`bindings/rust/src/lib.rs:745`); the JS
- * extractor previously had no equivalent and relied entirely on
- * AdmZip's internal handling, which only rejects a subset of the
- * vectors below.
- *
- * Returns `null` on safe input; a string error message on rejection.
- * Rejection vectors:
- *   - empty string (would extract over the output dir itself)
- *   - NUL bytes (some filesystems truncate at NUL — bypasses checks)
- *   - leading `/` or backslash (absolute path)
- *   - drive-letter prefix `C:` (Windows absolute path)
- *   - any path segment equal to `..` (parent-directory traversal)
- */
+/** Apply the same §2.3 path policy used by validate and the archive writers. */
 function validateEntryName(entryName) {
-    if (typeof entryName !== 'string' || entryName.length === 0) {
-        return 'empty entry name';
-    }
-    if (entryName.includes('\0')) {
-        return 'entry name contains NUL byte';
-    }
-    // Normalize backslashes so the rest of the checks need only consider
-    // forward-slash separators. ZIP entries SHOULD use `/` per APPNOTE
-    // 4.4.17.1 but in practice some Windows-built archives carry `\`.
-    const normalized = entryName.replace(/\\/g, '/');
-    if (normalized.startsWith('/')) {
-        return 'absolute path (leading /)';
-    }
-    if (normalized.length >= 2 && normalized[1] === ':' && /[A-Za-z]/.test(normalized[0])) {
-        return 'Windows drive-letter prefix';
-    }
-    if (normalized.split('/').some((seg) => seg === '..')) {
-        return 'parent-directory traversal (..)';
-    }
-    return null;
+    return validArchivePath(entryName) ? null : 'invalid archive path';
 }
 
-/**
- * Defense-in-depth: confirm the resolved extract destination really
- * lives inside the output directory. Belt-and-suspenders check for
- * vectors `validateEntryName` might miss (e.g., symlinks during
- * resolution, unicode normalization differences, or an entry-name
- * vector specific to a future filesystem).
- */
+/** --force must not write through symlinks or replace another hard link's bytes. */
 function isInsideOutputDir(entryName, outputDir) {
-    const resolvedOutput = path.resolve(outputDir);
-    const resolvedTarget = path.resolve(path.join(resolvedOutput, entryName));
-    return (
-        resolvedTarget === resolvedOutput ||
-        resolvedTarget.startsWith(resolvedOutput + path.sep)
-    );
+    const root = path.resolve(outputDir);
+    const target = path.resolve(root, entryName);
+    if (target !== root && !target.startsWith(root + path.sep)) return false;
+    let current = root;
+    for (const component of ['', ...entryName.split('/')]) {
+        current = path.join(current, component);
+        const existing = fs.lstatSync(current, { throwIfNoEntry: false });
+        if (!existing) break;
+        if (existing.isSymbolicLink()) return false;
+        if (!existing.isDirectory() && (!existing.isFile() || existing.nlink > 1)) return false;
+    }
+    return true;
 }
 
 async function extractCommand(file, output, options) {
@@ -100,6 +64,8 @@ async function extractCommand(file, output, options) {
         // drive-letter prefixes).
         const zip = new AdmZip(filePath);
         const allEntries = zip.getEntries();
+        const members = localMembers(allEntries);
+        const fileNames = new Set(members.map(m => m.name));
         for (const e of allEntries) {
             const validationError = validateEntryName(e.entryName);
             if (validationError) {
@@ -109,6 +75,12 @@ async function extractCommand(file, output, options) {
                     ),
                 );
                 process.exit(1);
+            }
+            const parts = e.entryName.split('/');
+            for (let i = 1; i < parts.length; i++) {
+                if (fileNames.has(parts.slice(0, i).join('/'))) {
+                    throw new Error(`File and directory paths collide: ${e.entryName}`);
+                }
             }
             if (!isInsideOutputDir(e.entryName, outputDir)) {
                 spinner.fail(
@@ -130,13 +102,13 @@ async function extractCommand(file, output, options) {
         console.log(chalk.cyan('\nExtracted files:'));
         const entries = allEntries;
 
-        const tree = {};
+        const tree = Object.create(null);
         for (const entry of entries) {
             if (!entry.isDirectory) {
                 const parts = entry.entryName.split('/');
                 let current = tree;
                 for (let i = 0; i < parts.length - 1; i++) {
-                    if (!current[parts[i]]) current[parts[i]] = {};
+                    if (!current[parts[i]]) current[parts[i]] = Object.create(null);
                     current = current[parts[i]];
                 }
                 current[parts[parts.length - 1]] = entry.header.size;

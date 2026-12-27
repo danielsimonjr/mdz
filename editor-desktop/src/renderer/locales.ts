@@ -32,7 +32,7 @@ interface ContentManifestSlice {
 
 /**
  * Read the locale list from a manifest. Robust to two common
- * shapes:
+ * legacy shapes alongside the canonical { tag, entry_point } form:
  *
  *   - Object items: `{ language: "en-US", path: "document.md" }`
  *   - String items: `"en-US"` (path defaults to `document.<lang>.md`,
@@ -52,20 +52,20 @@ export function enumerateLocales(manifest: Record<string, unknown> | null | unde
       : "und";
     return [{ language: lang, path: entryPoint, primary: true }];
   }
-  const primaryLang = localesBlock.default ?? localesBlock.primary ?? null;
+  const primaryLang = (localesBlock.default ?? localesBlock.primary)?.toLowerCase();
   const out: LocaleEntry[] = [];
   for (const item of localesBlock.available) {
     if (typeof item === "string") {
-      const isPrimary = primaryLang === item;
+      const isPrimary = primaryLang === item.toLowerCase();
       out.push({
         language: item,
         path: isPrimary ? entryPoint : `document.${item}.md`,
         primary: isPrimary,
       });
     } else if (item && typeof item === "object" && "tag" in item) {
-      out.push({ language: item.tag, path: item.entry_point, primary: primaryLang === item.tag });
+      out.push({ language: item.tag, path: item.entry_point, primary: primaryLang === item.tag.toLowerCase() });
     } else if (item && typeof item === "object" && typeof item.language === "string") {
-      const isPrimary = primaryLang === item.language;
+      const isPrimary = primaryLang === item.language.toLowerCase();
       out.push({
         language: item.language,
         path: item.path ?? (isPrimary ? entryPoint : `document.${item.language}.md`),
@@ -94,22 +94,35 @@ export function planAddLocale(
   language: string,
 ): { manifest: Record<string, unknown>; newPath: string } {
   const existing = enumerateLocales(manifest);
-  if (existing.some((e) => e.language === language)) {
+  if (!/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/.test(language)) {
+    throw new Error("Invalid locale language tag");
+  }
+  if (existing.some((e) => e.language.toLowerCase() === language.toLowerCase())) {
     throw new Error(`locale '${language}' is already in the manifest`);
   }
   const cloned = JSON.parse(JSON.stringify(manifest)) as Record<string, unknown>;
   if (!cloned.content || typeof cloned.content !== "object") cloned.content = {};
   const content = cloned.content as Record<string, unknown>;
-  if (!content.locales || typeof content.locales !== "object") {
-    content.locales = {
-      primary: existing[0]?.language ?? language,
-      available: existing.map((e) => ({ language: e.language, path: e.path })),
-    };
-  }
-  const locales = content.locales as { primary?: string; available?: Array<{ language: string; path?: string }> };
-  if (!Array.isArray(locales.available)) locales.available = [];
+  const previous = (content.locales ?? {}) as { available?: unknown[]; fallback?: string[] };
   const newPath = `document.${language}.md`;
-  locales.available.push({ language, path: newPath });
+  if (newPath === content.entry_point || existing.some(e => e.path === newPath)) {
+    throw new Error("Locale path already in use");
+  }
+  const available = existing.map(e => {
+    const item = previous.available?.find(value => value && typeof value === "object" &&
+      "tag" in value && value.tag === e.language);
+    return {
+      ...(item && typeof item === "object" ? item : {}),
+      tag: e.language,
+      entry_point: e.path,
+    };
+  });
+  available.push({ tag: language, entry_point: newPath });
+  content.locales = {
+    default: existing.find(e => e.primary)?.language ?? language,
+    available,
+    ...(previous.fallback ? { fallback: previous.fallback } : {}),
+  };
   return { manifest: cloned, newPath };
 }
 

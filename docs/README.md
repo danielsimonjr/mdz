@@ -124,7 +124,7 @@ Use `examples/example-document.mdz` as a reference test file. You can also:
 
 ## Getting Help
 
-- **Specification questions**: See [spec/MDZ_FORMAT_SPECIFICATION.md](../spec/MDZ_FORMAT_SPECIFICATION.md)
+- **Specification questions**: See [spec/MDZ_FORMAT_SPECIFICATION_v2.0.md](../spec/MDZ_FORMAT_SPECIFICATION_v2.0.md)
 - **Implementation bugs**: Check the TypeScript/Python reference implementations
 - **Format proposals**: Open an issue with the `specification` label
 

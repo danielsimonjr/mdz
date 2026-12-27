@@ -19,7 +19,7 @@ func TestSharedCases(t *testing.T) {
 	if root == "" {
 		t.Skip("see bindings/README.md for shared fixtures")
 	}
-	for _, name := range []string{"canonical", "legacy", "default", "ambiguous", "unsafe", "missing", "oversize", "invalid-utf8", "no-version", "wrong-type"} {
+	for _, name := range []string{"canonical", "legacy", "default", "bad-char", "control", "trailing-dot", "trailing-space", "long-path", "unknown-version", "bad-version", "no-entry", "ambiguous", "unsafe", "missing", "oversize", "invalid-utf8", "no-version", "wrong-type"} {
 		t.Run(name, func(t *testing.T) {
 			doc, err := Open(filepath.Join(root, name+".mdz"))
 			if name != "canonical" && name != "legacy" && name != "default" {
@@ -29,7 +29,7 @@ func TestSharedCases(t *testing.T) {
 				return
 			}
 			want := Document{"2.0.0", "pages/intro.md", "## Hello, 世界\n"}
-			if name == "legacy" {
+			if name == "legacy" || name == "default" {
 				want.Version = "1.1.0"
 			}
 			if name == "default" {

@@ -7,11 +7,16 @@
 // and the legacy-compat path for v1.1 manifests bumped to mdz_version 2.0.0.
 
 import { describe, it, expect } from "vitest";
+import JSZip from "jszip";
+import vectors from "../../spec/integrity-vectors.json";
 import {
   MDZDocument,
+  AnnotationType,
   MDZManifest,
   MDZ_VERSION,
-  SnapshotType,
+  computeChecksum,
+  sigChainPrevHashV2,
+  type SignatureEntry,
 } from "./mdz_format.js";
 
 describe("v2.0 manifest roundtrip through MDZDocument.save/open", () => {
@@ -22,10 +27,14 @@ describe("v2.0 manifest roundtrip through MDZDocument.save/open", () => {
     const m = doc.manifest;
     m.addLocale({ tag: "en-US", entry_point: "document.md", title: "Hello" });
     m.addLocale({ tag: "ja-JP", entry_point: "locales/ja/document.md" });
+    doc.setContentEntry("locales/ja/document.md", "# 日本語");
+    doc.setContentEntry("variants/short/document.md", "# Summary");
+    doc.setContentEntry("shared/legal.md", "Legal");
+    const hash = await computeChecksum(new TextEncoder().encode("Legal"));
     m.addInclude({
       id: "legal",
       target: "shared/legal.md",
-      content_hash: "sha256:abc",
+      content_hash: hash,
     });
     m.addVariant({
       id: "short",
@@ -65,9 +74,13 @@ describe("v2.0 manifest roundtrip through MDZDocument.save/open", () => {
       "ja-JP",
     ]);
 
+    expect(reopened.getLocalizedContent(["JA-jp"])).toBe("# 日本語");
+    expect(reopened.getLocalizedContent(["de"])).toBe(doc.content);
+    expect(reopened.getVariantContent("short")).toBe("# Summary");
+
     // Includes
     expect(rm.content.includes).toHaveLength(1);
-    expect(rm.content.includes?.[0].content_hash).toBe("sha256:abc");
+    expect(rm.content.includes?.[0].content_hash).toBe(hash);
 
     // Variants
     expect(rm.content.variants?.[0].audience).toBe("executive-summary");
@@ -94,15 +107,17 @@ describe("v2.0 manifest roundtrip through MDZDocument.save/open", () => {
       signer: { name: "Alice", did: "did:web:alice.example.com" },
       algorithm: "Ed25519",
       scope: "full-archive",
-      signature: "base64-sig-a",
+      signature: "c2lnLWE=",
     });
+    const previous = doc.manifest.toObject().security!.signatures![0];
+    const link = await sigChainPrevHashV2(previous);
     doc.manifest.addSignature({
       role: "reviewer",
       signer: { name: "Bob" },
       algorithm: "Ed25519",
       scope: "manifest-only",
-      signature: "base64-sig-b",
-      prev_signature: "sha256:hash-of-sig-a",
+      signature: "c2lnLWI=",
+      prev_signature: link,
     });
 
     const buf = await doc.saveAsArrayBuffer();
@@ -111,10 +126,13 @@ describe("v2.0 manifest roundtrip through MDZDocument.save/open", () => {
 
     expect(sigs).toHaveLength(2);
     expect(sigs?.[0].signer.did).toBe("did:web:alice.example.com");
-    expect(sigs?.[1].prev_signature).toBe("sha256:hash-of-sig-a");
+    expect(sigs?.[1].prev_signature).toBe(link);
 
     // Chain invariant still holds after reload
     expect(reopened.manifest.validate()).toEqual([]);
+    await reopened.manifest.verifySignatureChain();
+    sigs![0].signer.did = "did:web:other.example";
+    await expect(reopened.save()).rejects.toThrow(/prev_signature/);
   });
 
   it("preserves parent_versions multi-parent ancestry on version entries", async () => {
@@ -123,32 +141,14 @@ describe("v2.0 manifest roundtrip through MDZDocument.save/open", () => {
     doc.createVersion("1.0.0", "Initial", { name: "Alice" });
 
     doc.setContent("# v2 (merge)\n");
-    // Simulate a merge: set parent_versions[] directly on the latest entry.
-    const versions = doc.getVersionHistory();
-    // Push a merge commit by creating a version and then patching it.
+    // Patch the public version record for the merge.
     doc.createVersion("2.0.0", "Merged fork", { name: "Alice" });
     const latest = doc.getVersionHistory().slice(-1)[0];
     latest.parent_versions = ["1.0.0", "fork-branch-1.5.0"];
 
-    // Round-trip: the current API surface doesn't offer a direct
-    // setter for parent_versions, but the save path serializes the
-    // history array as-is. Patch the in-memory array before save.
-    const patchedDoc = doc;
-    (patchedDoc as unknown as { _versions?: typeof versions })._versions?.forEach(() => {});
-
-    const buf = await patchedDoc.saveAsArrayBuffer();
-    const reopened = await MDZDocument.open(buf);
-    const vs = reopened.getVersionHistory();
-    const merged = vs.find((v) => v.version === "2.0.0");
-
-    // If parent_versions was preserved, we get both parents back.
-    // Note: the current createVersion() helper only sets parent_version
-    // (singular). The patch above sets the plural field in memory;
-    // after save+open it should survive.
-    expect(merged).toBeDefined();
-    if (merged?.parent_versions) {
-      expect(merged.parent_versions).toContain("1.0.0");
-    }
+    const reopened = await MDZDocument.open(await doc.saveAsArrayBuffer());
+    const merged = reopened.getVersionHistory().find(v => v.version === "2.0.0");
+    expect(merged?.parent_versions).toEqual(["1.0.0", "fork-branch-1.5.0"]);
   });
 
   it("loads a v1.1-shaped archive (no v2.0 fields) without error", async () => {
@@ -195,15 +195,132 @@ describe("v2.0 manifest roundtrip through MDZDocument.save/open", () => {
     await doc.addImage(pngBytes, "fig.png", {
       altText: "A figure",
     });
-    // Attach a content_hash to the asset we just added
+    // Newly added assets use the v2 content_hash field.
     const asset = doc.manifest.getAssets().find((a) => a.path.endsWith("fig.png"))!;
-    asset.content_hash = "sha256:deadbeef";
+    expect(asset.content_hash).toBe(await computeChecksum(pngBytes));
+    expect(asset.checksum).toBeUndefined();
 
     const buf = await doc.saveAsArrayBuffer();
     const reopened = await MDZDocument.open(buf);
     const reopenedAsset = reopened.manifest
       .getAssets()
       .find((a) => a.path.endsWith("fig.png"));
-    expect(reopenedAsset?.content_hash).toBe("sha256:deadbeef");
+    expect(reopenedAsset?.content_hash).toBe(asset.content_hash);
+    reopened.getAsset(asset.path)![0] = 0;
+    await expect(reopened.verifyIntegrity()).rejects.toThrow(/Hash mismatch/);
   });
+});
+
+describe("v2.0 wire conformance", () => {
+  it("checks the shared integrity vectors and preserves BOM and CRLF", async () => {
+    const zip = new JSZip();
+    zip.file("manifest.json", JSON.stringify(vectors.manifest, null, 2));
+    for (const [path, body] of Object.entries(vectors.files)) zip.file(path, body);
+    const doc = await MDZDocument.open(await zip.generateAsync({ type: "uint8array" }));
+    expect(doc.content).toBe(vectors.files["document.md"]);
+    await doc.verifyIntegrity();
+    const again = await MDZDocument.open(await doc.saveAsUint8Array());
+    await again.verifyIntegrity();
+    expect(await sigChainPrevHashV2(vectors.previous_entry as SignatureEntry))
+      .toBe(vectors.prev_signature);
+    again.manifest.toObject().document.title = "Altered";
+    await expect(again.verifyIntegrity()).rejects.toThrow(/manifest.json/);
+  });
+
+  it("emits local headers in §10.2 order without implicit directories", async () => {
+    const doc = MDZDocument.create("Ordering");
+    doc.manifest.entryPoint = "pages/main.md";
+    doc.manifest.addLocale({ tag: "fr", entry_point: "locale/fr.md" });
+    doc.manifest.addVariant({ id: "brief", entry_point: "brief.md" });
+    doc.setContentEntry("brief.md", "Short");
+    doc.setContentEntry("locale/fr.md", "Bonjour");
+    doc.setContent("# Document");
+    const media = await doc.addAssetFromData(new Uint8Array(5), "a.png");
+    const styleZ = await doc.addAssetFromData(new Uint8Array(2), "z.css");
+    const mediaTiny = await doc.addAssetFromData(new Uint8Array(2), "b.png");
+    const styleA = await doc.addAssetFromData(new Uint8Array(2), "a.css");
+    const data = await doc.addAssetFromData(new Uint8Array(9), "d.csv");
+    doc.addAnnotation(AnnotationType.COMMENT, { name: "A" }, "Document", "note");
+    const bytes = Buffer.from(await doc.saveAsUint8Array({ includeChecksums: true }));
+    const names: string[] = [];
+    for (let offset = 0; bytes.readUInt32LE(offset) === 0x04034b50;) {
+      const start = offset + 30;
+      const end = start + bytes.readUInt16LE(offset + 26);
+      names.push(bytes.toString("utf8", start, end));
+      offset = end + bytes.readUInt16LE(offset + 28) + bytes.readUInt32LE(offset + 18);
+    }
+    expect(names).toEqual(["manifest.json", "pages/main.md", "brief.md", "locale/fr.md",
+      "styles/a.css", "styles/z.css", "annotations/annotations.json", data, mediaTiny, media]);
+    expect([styleA, styleZ]).toEqual(["styles/a.css", "styles/z.css"]);
+    expect(doc.manifest.toObject().document.content_id).toBe(await computeChecksum(new TextEncoder().encode(doc.content)));
+  });
+
+  it("refuses dangling or ambiguous alternate documents and invalid names", async () => {
+    const doc = MDZDocument.create("Invalid");
+    doc.manifest.addLocale({ tag: "es", entry_point: "es.md" });
+    await expect(doc.save()).rejects.toThrow(/Missing entry_point/);
+    doc.manifest.addLocale({ tag: "ES", entry_point: "document.md" });
+    await expect(doc.save()).rejects.toThrow(/duplicate tag/);
+    expect(() => doc.setContentEntry("../intro.md", "Bad")).toThrow(/Invalid/);
+    const zip = new JSZip();
+    zip.file("manifest.json", MDZDocument.create("Unsafe").manifest.toJSON());
+    zip.file("../document.md", "Alias", { createFolders: false });
+    await expect(MDZDocument.open(await zip.generateAsync({ type: "uint8array" })))
+      .rejects.toThrow(/Unsafe ZIP path/);
+  });
+
+  it("keeps the inventory in sync on replacement and removal", async () => {
+    const doc = MDZDocument.create("Changes");
+    const path = await doc.addAssetFromData(new Uint8Array(3), "x.csv");
+    await doc.addAssetFromData(new Uint8Array(4), "x.csv");
+    expect(doc.manifest.getAssets()).toHaveLength(1);
+    expect(doc.manifest.findAsset(path)?.size_bytes).toBe(4);
+    expect(doc.removeAsset(path)).toBe(true);
+    expect(doc.manifest.getAssets()).toHaveLength(0);
+  });
+});
+
+it("uses BLAKE3 and SHA-512 over file bytes, including content-addressed aliases", async () => {
+  const doc = MDZDocument.create("Hash algorithms");
+  doc.setContent("");
+  const blake3 = "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262";
+  doc.manifest.toObject().document.content_id = blake3;
+  await doc.verifyIntegrity();
+  expect(await computeChecksum(new Uint8Array(), "SHA-512")).toMatch(/^sha512:[a-f0-9]{128}$/);
+
+  const zip = new JSZip();
+  zip.file("manifest.json", doc.manifest.toJSON());
+  zip.file("document.md", "");
+  zip.file("assets/by-hash/blake3/" + blake3.split(":")[1], "mismatch");
+  const invalid = await MDZDocument.open(await zip.generateAsync({ type: "uint8array" }));
+  await expect(invalid.verifyIntegrity()).rejects.toThrow(/Hash mismatch/);
+});
+
+it("rejects duplicate JSON keys before verifying a manifest", () => {
+  expect(() => MDZManifest.fromJSON(
+    '{"mdz_version":"2.0.0","custom":{"key":"first","key":"second"}}'
+  )).toThrow(/Duplicate manifest key/);
+});
+
+it("rejects duplicate ZIP members and preserves numeric first entry points", async () => {
+  const doc = MDZDocument.create("Numeric");
+  doc.manifest.entryPoint = "123";
+  const numeric = await doc.saveAsUint8Array();
+  expect(Buffer.from(numeric).toString("utf8", 30, 43)).toBe("manifest.json");
+  expect((await MDZDocument.open(numeric)).content).toBe(doc.content);
+
+  const zip = new JSZip();
+  zip.file("manifest.json", doc.manifest.toJSON());
+  zip.file("one", "first");
+  zip.file("two", "second");
+  const corrupt = Buffer.from(await zip.generateAsync({ type: "uint8array" }));
+  // Rename the second entry in both the local and central directory records.
+  for (const id of [0x04034b50, 0x02014b50]) {
+    const marker = Buffer.alloc(4);
+    marker.writeUInt32LE(id);
+    const start = corrupt.lastIndexOf(marker) + (id === 0x04034b50 ? 30 : 46);
+    expect(corrupt.toString("ascii", start, start + 3)).toBe("two");
+    corrupt.write("one", start);
+  }
+  await expect(MDZDocument.open(corrupt)).rejects.toThrow(/Duplicate ZIP path/);
 });
