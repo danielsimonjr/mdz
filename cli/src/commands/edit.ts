@@ -6,7 +6,8 @@ import { marked } from 'marked';
 import { createRequire } from 'node:module';
 import fs from 'fs';
 import { archiveBytes, requireEditable } from '../lib/archive-output.js';
-import { parseManifest } from '@mdz-format/validation/archive';
+import { digestHex, parseManifest } from '@mdz-format/validation/archive';
+import { verifyDigests } from './verify.js';
 import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import chalk from 'chalk';
@@ -22,7 +23,15 @@ import crypto from 'crypto';
 // renderer is optional and its ESM/CJS interop is what the try/catch absorbs.
 const requireOptional = createRequire(import.meta.url);
 
-class MDZEditor {
+// A new digest may only replace a valid one. Also check the edited archive
+// before writing in case another declaration pins the primary file.
+function checkDigests(manifest, bytes: Buffer, entries: AdmZip.IZipEntry[]) {
+    const report = { passes: [], warnings: [], failures: [] };
+    verifyDigests(manifest, bytes, entries, report);
+    if (report.failures.length) throw new Error(report.failures.join('; '));
+}
+
+export class MDZEditor {
 
   modified: any;
 
@@ -55,13 +64,17 @@ class MDZEditor {
             if (!manifestEntry) {
                 throw new Error('Invalid MDZ file: missing manifest.json');
             }
-            const raw = parseManifest(manifestEntry.getData());
+            const manifestBytes = manifestEntry.getData();
+            const raw = parseManifest(manifestBytes);
             this.manifest = canonicalManifest(raw);
             requireEditable(this.filePath, raw);
             const security = this.manifest.security;
-            if (security?.signature || security?.signatures?.length || security?.integrity?.manifest_checksum) {
+            if (this.zip.getEntry('security/signatures.json') || security?.signature ||
+                security?.signatures?.length || security?.integrity?.manifest_checksum) {
                 throw new Error('Editing could invalidate a signature or manifest checksum. Reissue the document in its authoring tool.');
             }
+
+            checkDigests(this.manifest, manifestBytes, entries);
 
             // Load content
             const entryPoint = this.manifest.content?.entry_point || 'document.md';
@@ -366,7 +379,7 @@ class MDZEditor {
             if (!this.manifest.history) {
                 this.manifest.history = {
                     enabled: true,
-                    versions_file: 'history/versions.json',
+                    ...(this.zip.getEntry('history/versions.json') && { versions_file: 'history/versions.json' }),
                     snapshots_directory: 'history/snapshots'
                 };
             } else {
@@ -433,17 +446,20 @@ class MDZEditor {
         const spinner = ora('Saving MDZ file...').start();
 
         try {
-            // Update modified timestamp
-            if (this.manifest.document) {
-                this.manifest.document.modified = new Date().toISOString();
-            }
-
-            // Update manifest in zip
-            this.zip.updateFile('manifest.json', Buffer.from(JSON.stringify(this.manifest, null, 2)));
-
-            // Update content
+            const content = Buffer.from(this.content, 'utf8');
             const entryPoint = this.manifest.content?.entry_point || 'document.md';
-            this.zip.updateFile(entryPoint, Buffer.from(this.content, 'utf8'));
+            const document = this.manifest.document;
+            if (document) {
+                document.modified = new Date().toISOString();
+                if (document.content_id) {
+                    const algorithm = document.content_id.split(':')[0];
+                    document.content_id = algorithm + ':' + digestHex(algorithm, content);
+                }
+            }
+            const bytes = Buffer.from(JSON.stringify(this.manifest, null, 2));
+            this.zip.updateFile('manifest.json', bytes);
+            this.zip.updateFile(entryPoint, content);
+            checkDigests(this.manifest, bytes, this.zip.getEntries());
 
             // Write file
             fs.writeFileSync(this.filePath, archiveBytes(this.zip));

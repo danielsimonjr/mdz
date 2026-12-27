@@ -2276,7 +2276,7 @@ export interface CreateDocumentOptions {
 export interface SaveOptions {
   /** Compression level (0-9, default: 6) */
   compressionLevel?: number;
-  /** Include a SHA-256 document.content_id when creating a new archive. */
+  /** Add a SHA-256 document.content_id if absent. Existing digests retain their algorithm on edits. */
   includeChecksums?: boolean;
 }
 
@@ -2324,6 +2324,17 @@ export class MDZDocument {
   // Remember the input state even after the caller edits the normalized model.
   private _protectedLegacy = false;
   private _sourceManifest?: Record<string, unknown>;
+  private _contentSource?: { markdown: string; id?: string; protected: boolean };
+
+  private contentState() {
+    const { document, security } = this._manifest.toObject();
+    return {
+      markdown: this._content,
+      id: document.content_id,
+      protected: Boolean(security?.signature || security?.signatures?.length ||
+        security?.integrity?.manifest_checksum || this._assets.has("security/signatures.json")),
+    };
+  }
 
   /**
    * Creates a new MDZDocument instance.
@@ -2510,11 +2521,8 @@ export class MDZDocument {
       }
     }
 
-    const security = parsed.data.security;
-    doc._protectedLegacy = legacy && Boolean(
-      security?.signature || security?.signatures?.length ||
-      security?.integrity?.manifest_checksum || zip.file("security/signatures.json")
-    );
+    doc._contentSource = doc.contentState();
+    doc._protectedLegacy = legacy && doc._contentSource.protected;
     return doc;
   }
 
@@ -2932,6 +2940,10 @@ export class MDZDocument {
 
   /** Verify §9 SHA-256, SHA-512 and BLAKE3 hashes over the uncompressed bytes. */
   async verifyIntegrity(): Promise<void> {
+    await this.verifyContents(this._content);
+  }
+
+  private async verifyContents(markdown: string): Promise<void> {
     const manifest = this._manifest.toObject();
     const integrity = manifest.security?.integrity;
     if (integrity?.manifest_checksum !== undefined) {
@@ -2943,7 +2955,7 @@ export class MDZDocument {
       await verifyHash("manifest.json", manifestChecksumBytes({ ...source }), manifest_checksum);
     }
     if (manifest.document.content_id !== undefined) {
-      await verifyHash(this._manifest.entryPoint, utf8.encode(this._content), manifest.document.content_id);
+      await verifyHash(this._manifest.entryPoint, utf8.encode(markdown), manifest.document.content_id);
     }
     for (const { asset } of assetFiles(manifest)) {
       const bytes = this._assets.get(asset.path);
@@ -3268,15 +3280,27 @@ export class MDZDocument {
     }
 
     await this._manifest.verifySignatureChain();
-    const manifest = this._manifest.toObject();
-    if (options.includeChecksums && manifest.document.content_id === undefined) {
-      if (manifest.security?.signatures || manifest.security?.signature ||
-          manifest.security?.integrity?.manifest_checksum) {
-        throw new Error("Cannot add checksums to a protected manifest");
-      }
-      manifest.document.content_id = await computeChecksum(utf8.encode(this._content));
+    const source = this._contentSource;
+    const current = this.contentState();
+    const edited = source && source.markdown !== current.markdown;
+    if (edited && source.protected) {
+      throw new Error("Cannot edit the content of a protected archive");
     }
-    await this.verifyIntegrity();
+    // Only refresh an inherited digest after checking the original bytes.
+    // A caller-supplied digest must match the current content as given.
+    const refresh = edited && source.id !== undefined && source.id === current.id;
+    const add = options.includeChecksums && current.id === undefined;
+    if ((refresh || add) && current.protected) {
+      throw new Error("Cannot change checksums on a protected manifest");
+    }
+    await this.verifyContents(refresh ? source.markdown : current.markdown);
+    const content = utf8.encode(current.markdown);
+    // Stage the new digest until every archive check and compression succeed.
+    const manifest = { ...this._manifest.toObject() };
+    if (refresh || add) {
+      current.id = await computeChecksum(content, current.id?.split(":")[0]);
+      manifest.document = { ...manifest.document, content_id: current.id };
+    }
 
     const files = new Map(this._assets);
     if (this._versions.length > 0) {
@@ -3301,8 +3325,8 @@ export class MDZDocument {
     // would otherwise insert parent directory records before those entries.
     const zip = new JSZip();
     if (files.has(this._manifest.entryPoint)) throw new Error("Duplicate primary entry point");
-    files.set(this._manifest.entryPoint, utf8.encode(this._content));
-    files.set("manifest.json", utf8.encode(this._manifest.toJSON()));
+    files.set(this._manifest.entryPoint, content);
+    files.set("manifest.json", utf8.encode(JSON.stringify(manifest, null, 2)));
     const members = orderedMembers(manifest, [...files].map(([name, bytes]) => ({
       name, size: bytes.length, bytes,
     })));
@@ -3315,7 +3339,7 @@ export class MDZDocument {
     }
 
     // Generate the ZIP file
-    return await zip.generateAsync({
+    const result = await zip.generateAsync({
       type: "blob",
       compression: "DEFLATE",
       compressionOptions: {
@@ -3323,6 +3347,9 @@ export class MDZDocument {
       },
       mimeType: MDZ_MIME_TYPE,
     });
+    if (refresh || add) this._manifest.toObject().document.content_id = current.id;
+    this._contentSource = current;
+    return result;
   }
 
   /**
@@ -3392,6 +3419,7 @@ export class MDZDocument {
     );
     doc._protectedLegacy = this._protectedLegacy;
     doc._sourceManifest = this._sourceManifest;
+    doc._contentSource = this._contentSource;
     doc._content = this._content;
     doc._assets = new Map(this._assets);
     doc._versions = JSON.parse(JSON.stringify(this._versions));

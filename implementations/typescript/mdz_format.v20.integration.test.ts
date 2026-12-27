@@ -131,6 +131,9 @@ describe("v2.0 manifest roundtrip through MDZDocument.save/open", () => {
     // Chain invariant still holds after reload
     expect(reopened.manifest.validate()).toEqual([]);
     await reopened.manifest.verifySignatureChain();
+    const edited = reopened.clone();
+    edited.appendContent("Changed");
+    await expect(edited.save()).rejects.toThrow(/protected archive/);
     sigs![0].signer.did = "did:web:other.example";
     await expect(reopened.save()).rejects.toThrow(/prev_signature/);
   });
@@ -212,6 +215,45 @@ describe("v2.0 manifest roundtrip through MDZDocument.save/open", () => {
 });
 
 describe("v2.0 wire conformance", () => {
+  it.each(["sha256", "sha512", "blake3"])("refreshes a verified %s digest after editing", async algorithm => {
+    const doc = MDZDocument.create("Edits");
+    if (algorithm !== "sha256") {
+      doc.manifest.toObject().document.content_id = await computeChecksum(new TextEncoder().encode(doc.content), algorithm);
+    }
+    await doc.save({ includeChecksums: true });
+    doc.setContent("\uFEFF# Changed\r\n");
+    const reopened = await MDZDocument.open(await doc.saveAsUint8Array({ includeChecksums: true }));
+    await reopened.verifyIntegrity();
+    reopened.appendContent("Résumé");
+    const edited = await MDZDocument.open(await reopened.clone().saveAsUint8Array());
+    expect(edited.content).toBe("\uFEFF# Changed\r\nRésumé");
+    expect(edited.manifest.toObject().document.content_id)
+      .toBe(await computeChecksum(new TextEncoder().encode(edited.content), algorithm));
+    await edited.verifyIntegrity();
+  });
+
+  it("never repairs a mismatched source or caller-supplied digest on edit", async () => {
+    const doc = MDZDocument.create("Original");
+    const zip = await JSZip.loadAsync(await doc.saveAsUint8Array({ includeChecksums: true }));
+    zip.file("document.md", "Tampered");
+    const tampered = await MDZDocument.open(await zip.generateAsync({ type: "uint8array" }));
+    tampered.appendContent(" and edited");
+    await expect(tampered.save({ includeChecksums: true })).rejects.toThrow(/Hash mismatch/);
+
+    doc.setContent("Edited");
+    doc.manifest.toObject().document.content_id = "sha256:" + "0".repeat(64);
+    await expect(doc.save()).rejects.toThrow(/Hash mismatch/);
+  });
+
+  it("does not refresh digests covered by detached signatures", async () => {
+    const doc = MDZDocument.create("Signed");
+    const zip = await JSZip.loadAsync(await doc.saveAsUint8Array({ includeChecksums: true }));
+    zip.file("security/signatures.json", '{"signatures":[]}');
+    const signed = await MDZDocument.open(await zip.generateAsync({ type: "uint8array" }));
+    signed.setContent("Changed");
+    await expect(signed.clone().save()).rejects.toThrow(/protected archive/);
+  });
+
   it("checks the shared integrity vectors and preserves BOM and CRLF", async () => {
     const zip = new JSZip();
     zip.file("manifest.json", JSON.stringify(vectors.manifest, null, 2));
@@ -221,6 +263,8 @@ describe("v2.0 wire conformance", () => {
     await doc.verifyIntegrity();
     const again = await MDZDocument.open(await doc.saveAsUint8Array());
     await again.verifyIntegrity();
+    doc.appendContent("Changed");
+    await expect(doc.save()).rejects.toThrow(/protected archive/);
     expect(await sigChainPrevHashV2(vectors.previous_entry as SignatureEntry))
       .toBe(vectors.prev_signature);
     again.manifest.toObject().document.title = "Altered";
@@ -258,7 +302,8 @@ describe("v2.0 wire conformance", () => {
   it("refuses dangling or ambiguous alternate documents and invalid names", async () => {
     const doc = MDZDocument.create("Invalid");
     doc.manifest.addLocale({ tag: "es", entry_point: "es.md" });
-    await expect(doc.save()).rejects.toThrow(/Missing entry_point/);
+    await expect(doc.save({ includeChecksums: true })).rejects.toThrow(/Missing entry_point/);
+    expect(doc.manifest.toObject().document.content_id).toBeUndefined();
     doc.manifest.addLocale({ tag: "ES", entry_point: "document.md" });
     await expect(doc.save()).rejects.toThrow(/duplicate tag/);
     expect(() => doc.setContentEntry("../intro.md", "Bad")).toThrow(/Invalid/);
