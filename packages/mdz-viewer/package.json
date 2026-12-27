@@ -33,7 +33,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/danielsimonjr/mdx"
+    "url": "https://github.com/danielsimonjr/mdz"
   },
   "dependencies": {
     "fflate": "^0.8.2",

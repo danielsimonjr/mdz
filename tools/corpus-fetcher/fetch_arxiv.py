@@ -131,7 +131,7 @@ def _rate_limited_get(url: str) -> bytes:
         time.sleep(MIN_INTERVAL_SECONDS - elapsed)
     req = Request(
         url,
-        headers={"User-Agent": "mdz-corpus-fetcher/0.1 (https://github.com/danielsimonjr/mdx)"},
+        headers={"User-Agent": "mdz-corpus-fetcher/0.1 (https://github.com/danielsimonjr/mdz)"},
     )
     with urlopen(req) as resp:
         _last_request_at = time.time()

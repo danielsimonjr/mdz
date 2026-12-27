@@ -1,6 +1,6 @@
 ---
 name: Feature Request
-about: Suggest a new feature for the MDX format or implementations
+about: Suggest a new feature for the MDZ format or implementations
 title: '[FEATURE] '
 labels: enhancement
 assignees: ''
@@ -32,7 +32,7 @@ Other approaches you've considered.
 
 ## Backward Compatibility
 
-Will this break existing MDX documents or implementations?
+Will this break existing MDZ documents or implementations?
 
 ## Additional Context
 

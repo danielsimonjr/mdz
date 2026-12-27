@@ -318,7 +318,7 @@ app.whenReady().then(() => {
   // publish config (electron-builder.yml). The feed URL is generated
   // at build time and embedded in the installer; at runtime, the
   // updater fetches the latest-<platform>.yml from
-  // github.com/danielsimonjr/mdx/releases and compares versions.
+  // github.com/danielsimonjr/mdz/releases and compares versions.
   //
   // Until the first signed release ships, no release matches the
   // current version's update channel, so checkForUpdates resolves

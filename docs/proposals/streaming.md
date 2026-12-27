@@ -275,5 +275,5 @@ support streaming for archives > N MB" clause:
 - Is 100 MB a reasonable per-entry fallback-to-eager threshold? Or
   higher?
 
-Please open an issue at `github.com/danielsimonjr/mdx` tagged
+Please open an issue at `github.com/danielsimonjr/mdz` tagged
 `proposal:streaming` with your answers.
