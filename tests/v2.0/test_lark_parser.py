@@ -121,6 +121,24 @@ def _both_raise(fixture_name: str, needle: str) -> None:
     assert lark_raised, f"lark parser did not raise {needle!r} on {fixture_name}"
 
 
+def test_language_tagged_fences_are_content() -> None:
+    body = "example\n```python\nprint(1)"
+    cell = f'::cell{{language="markdown"}}\n```markdown\n{body}'
+    output = f'::output{{type="text"}}\n```text\n{body}'
+    for parse in (legacy_parse, lark_parse):
+        blocks = parse(f"{cell}\n  ```  \n{output}\n```")
+        assert len(blocks) == 1, blocks
+        assert blocks[0]["source"] == body, blocks
+        assert blocks[0]["outputs"][0]["body"] == body, blocks
+        for unfinished in (cell, f"{cell}\n```\n{output}"):
+            try:
+                parse(unfinished)
+            except ValueError as exc:
+                assert "unterminated fenced code block" in str(exc), exc
+            else:
+                raise AssertionError(f"{parse.__module__} accepted {unfinished!r}")
+
+
 def test_error_unterminated_fence() -> None:
     _both_raise("unterminated-fence.md", "unterminated fenced code block")
 
@@ -273,6 +291,7 @@ TESTS = [
     test_parity_v20_cell_multi_output,
     test_parity_v20_cell_frozen,
     # Error paths
+    test_language_tagged_fences_are_content,
     test_error_unterminated_fence,
     test_error_empty_cell_source,
     test_error_empty_include_target,
