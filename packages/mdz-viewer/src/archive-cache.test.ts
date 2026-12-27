@@ -114,6 +114,30 @@ async function buildMdzBytes(title = "Cache Test"): Promise<Uint8Array> {
 }
 
 describe("loadArchive cache integration", () => {
+  it("retries a corrected URL after invalid downloads instead of caching failures", async () => {
+    const { zipSync } = await import("fflate");
+    const cache = new InMemoryArchiveCache();
+    const url = "https://example.com/retry.mdz";
+    const responses = [
+      enc.encode("temporarily unavailable"),
+      zipSync({ "document.md": enc.encode("# No manifest") }),
+      await buildMdzBytes("Recovered"),
+    ];
+    const originalFetch = globalThis.fetch;
+    let fetchCount = 0;
+    globalThis.fetch = async () => new Response(responses[fetchCount++] as BlobPart);
+    try {
+      await expect(loadArchive(url, { cache })).rejects.toThrow("zip inflate failed");
+      await expect(loadArchive(url, { cache })).rejects.toThrow("missing manifest.json");
+      const archive = await loadArchive(url, { cache });
+      expect(archive.manifest.document.title).toBe("Recovered");
+      await loadArchive(url, { cache });
+      expect(fetchCount).toBe(3);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it("on second load by URL, the cache short-circuits the fetch", async () => {
     const bytes = await buildMdzBytes("CacheRT");
     const cache: ArchiveCache = new InMemoryArchiveCache();
