@@ -72,6 +72,17 @@ export interface AnnotationTarget {
   selector?: TextQuoteSelector;
 }
 
+/** CodeMirror offsets are UTF-16. Keep up to 32 Unicode code points of
+ * context on each side so repeated passages can be distinguished. */
+export function selectionTarget(source: string, text: string, from: number, to: number): AnnotationTarget | null {
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from >= to || to > text.length) return null;
+  const exact = text.slice(from, to);
+  if (!exact.trim()) return null;
+  const prefix = Array.from(text.slice(Math.max(0, from - 64), from)).slice(-32).join("");
+  const suffix = Array.from(text.slice(to, to + 64)).slice(0, 32).join("");
+  return { source, selector: { type: "TextQuoteSelector", exact, prefix, suffix } };
+}
+
 export interface Annotation {
   "@context"?: string;
   /** Stable archive-relative `annotations/<uuid>.json` path. */

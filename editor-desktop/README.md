@@ -48,12 +48,13 @@ a new MDZ path. The editor leaves the original file intact. Convert older
 annotation keys with `mdz convert old.mdx -o copy.mdz`. Signed archives
 and archives with manifest checksums require reissue by the authoring tool.
 
-The default public view filters private review material. Launch with
-`--role=editor` to work on editorial decisions. This flag only selects a
+The editor opens in editorial mode. Launch with `--role=public` to filter
+private review material. This flag only selects a
 view. Remove private annotations before distributing a public archive.
 
-Save the manuscript before adding a reply or recording a decision. Replies
-may be unsigned. Decisions require a local Ed25519 private key in PEM format.
+Save the manuscript before annotating. Select text in the source pane and
+choose **Comment on selection** in the Annotations tab to quote the passage.
+Comments and replies may be unsigned. Decisions require a local Ed25519 private key in PEM format.
 The picker supplies it to the main process for one signature. The key is
 never stored in the archive. Editing the manuscript or manifest changes the
 signed revision. An embedded public key does not establish the signer's identity.

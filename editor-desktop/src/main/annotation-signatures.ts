@@ -78,14 +78,32 @@ export function appendAnnotation(opened: OpenedArchive, path: string, json: stri
     throw new ArchiveSaveError("Unsafe or duplicate annotation path.");
   }
   const annotation = JSON.parse(json);
-  if (annotation.id !== path || annotation.type !== "Annotation" || (!decisions.has(annotation.motivation) && annotation.motivation !== "replying")) {
-    throw new ArchiveSaveError("Expected a new reply or editorial decision.");
+  if (annotation.id !== path || annotation.type !== "Annotation") {
+    throw new ArchiveSaveError("Expected a new annotation matching its archive path.");
   }
+  const source = (opened.manifest.content as { entry_point?: string })?.entry_point ?? "document.md";
   if (decisions.has(annotation.motivation)) {
-    const source = (opened.manifest.content as { entry_point?: string })?.entry_point ?? "document.md";
-    if (annotation.role !== "editor" || annotation.target?.source !== source || !key) {
+    if (annotation.role !== "editor" || annotation.target?.source !== source ||
+        Object.keys(annotation.target).length !== 1 || !key) {
       throw new ArchiveSaveError("Decisions require an editor, the manuscript target and an Ed25519 key.");
     }
+  } else if (annotation.motivation === "commenting") {
+    const quote = annotation.target?.selector;
+    const body = annotation.body;
+    if (body?.type !== "TextualBody" || body.format !== "text/plain" ||
+        typeof body.value !== "string" || !body.value.trim()) {
+      throw new ArchiveSaveError("A selection comment requires a plain text message.");
+    }
+    // CodeMirror represents all manuscript line endings as LF.
+    if (annotation.target?.source !== source || quote?.type !== "TextQuoteSelector" ||
+        typeof quote.exact !== "string" || !quote.exact.trim() ||
+        (quote.prefix !== undefined && typeof quote.prefix !== "string") ||
+        (quote.suffix !== undefined && typeof quote.suffix !== "string") ||
+        !opened.content.replace(/\r\n?/g, "\n").includes((quote.prefix ?? "") + quote.exact + (quote.suffix ?? ""))) {
+      throw new ArchiveSaveError("Select text from the saved manuscript before commenting.");
+    }
+  } else if (annotation.motivation !== "replying") {
+    throw new ArchiveSaveError("Expected a new reply, selection comment or editorial decision.");
   }
   let bytes = Buffer.from(json, "utf8");
   if (key) {

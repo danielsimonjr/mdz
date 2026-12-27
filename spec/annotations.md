@@ -1,6 +1,6 @@
 # Detached MDZ annotation signatures, version 1
 
-This editor profile signs replies and editorial decisions. It is separate from the archive
+This editor profile covers selection comments, replies and editorial decisions. It is separate from the archive
 signatures in [MDZ §16](MDZ_FORMAT_SPECIFICATION_v2.0.md#162-securitysignatures).
 A signature binds one annotation to the exact manifest and manuscript revision.
 Asset bytes and other annotations are outside its scope.
@@ -54,7 +54,11 @@ therefore continues to show unverified identities.
 In editor mode, **Record decision** creates a signed `review-accept`,
 `review-reject` or `review-request-changes` with role `editor` and
 `target.source` set to the manuscript entry point. All three require a
-key. Signing is optional for `replying`. Save edits before annotating.
+key. Signing is optional for `replying` and `commenting`. A selection
+comment targets the manuscript entry with a W3C `TextQuoteSelector`.
+Its `exact` text and optional `prefix` and `suffix` must occur together
+in the saved Markdown, with line endings normalized to LF for matching.
+Signatures still cover the original bytes. Save edits before annotating.
 Choose an existing unencrypted Ed25519 private PEM for each signature. The main process checks the new
 signature before writing. Cancellation or invalid keys abort the write.
 The editor does not persist private keys or send them to the renderer.

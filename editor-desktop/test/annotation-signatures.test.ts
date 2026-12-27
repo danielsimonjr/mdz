@@ -89,3 +89,36 @@ it("keeps earlier signed annotations when signing another canonical reply", () =
     expect(verifyAnnotation(signature.jws, archive, signature.path, pair.publicKey)).toBe(true);
   }
 });
+
+it("persists a signed quote and message against the saved custom manuscript", () => {
+  const source = "chapters/main.md";
+  const content = "Before\r\nSelected text after";
+  const archive = {
+    ...opened, content, manifest: { ...opened.manifest, content: { entry_point: source } },
+    entries: new Map([...opened.entries, [source, new TextEncoder().encode(content)] as const]),
+  };
+  const selector = { type: "TextQuoteSelector", exact: "Selected text", prefix: "Before\n", suffix: " after" };
+  const comment = {
+    id: path, type: "Annotation", role: "reviewer", motivation: "commenting",
+    target: { source, selector }, body: { type: "TextualBody", format: "text/plain", value: "Explain this." },
+  };
+  const pair = generateKeyPairSync("ed25519");
+  const saved = unzipSync(appendAnnotation(archive, path, JSON.stringify(comment), pair.privateKey).zip);
+  expect(JSON.parse(new TextDecoder().decode(saved[path]))).toMatchObject(comment);
+  expect(saved[source]).toEqual(archive.entries.get(source));
+  const index = JSON.parse(new TextDecoder().decode(saved["security/signatures.json"]));
+  expect(verifyAnnotation(index.signatures[0].jws, { ...archive, entries: new Map(Object.entries(saved)) },
+    path, pair.publicKey)).toBe(true);
+  for (const change of [
+    { target: { source: "wrong.md", selector } },
+    { target: { source, selector: { ...selector, exact: "missing" } } },
+    { target: { source, selector: { ...selector, prefix: "wrong" } } },
+    { target: { source } },
+    { body: { ...comment.body, value: "  " } },
+  ]) {
+    expect(() => appendAnnotation(archive, path, JSON.stringify({ ...comment, ...change }))).toThrow();
+  }
+  expect(() => appendAnnotation(archive, path, JSON.stringify({
+    ...comment, role: "editor", motivation: "review-accept",
+  }), pair.privateKey)).toThrow("Decisions require");
+});

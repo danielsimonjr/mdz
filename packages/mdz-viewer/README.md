@@ -92,14 +92,9 @@ Screen-reader testing and formal WCAG conformance review remain open.
 
 ## Size budget
 
-| Module | Gzipped |
-|--------|---------|
-| Core shell (archive + render + sanitizer) | target ≤80KB |
-| Math (KaTeX, lazy-loaded on first `$...$`) | ~75KB |
-| Syntax highlighting (lazy-loaded) | ~30KB |
-| Total with math + highlight + archive | target ≤250KB |
-
-Core shell stays lean so text-only scientific papers render instantly.
+The offline ES module includes KaTeX and the range reader, with no external
+imports. It measures about 193 KB gzipped against the 250 KB full-viewer
+target. Meeting the 90 KB text-only web target requires a split build.
 
 ## What's missing from 0.1.0
 

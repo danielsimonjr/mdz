@@ -270,11 +270,11 @@ maintainer, double it.
 
 | Sub-phase | State | What landed | What's pending |
 |-----------|-------|-------------|----------------|
-| 2.1 viewer | **partial** | sanitizer + directives (cross-refs / citations / bibliography / `::cell` / `::output` / `::include`, 50 tests with i18n labels), CSL-JSON references, KaTeX math, IndexedDB cache, **delta-snapshots-v1 reader** (24 tests), `tsconfig.build.json` for single-file ESM emit. Archive caching follows successful parsing. | human accessibility review, npm release and demo hosting |
+| 2.1 viewer | **partial** | sanitizer + directives (cross-refs / citations / bibliography / `::cell` / `::output` / `::include`, 50 tests with i18n labels), CSL-JSON references, KaTeX math, IndexedDB cache, **delta-snapshots-v1 reader** (24 tests), `bundle.mjs` for standalone ESM output. Archive caching follows successful parsing. | human accessibility review, npm release and demo hosting |
 | 2.2 hosted | **Tested locally** | The Worker serves the standalone `/viewer.js` bundle through `ASSETS`. File, URL and embedded views work with Trusted Types. Operators can configure public cover images. | Deployment and DNS |
 | 2.3a editor MVP | **Desktop alpha with Electron end-to-end coverage** | Source editor, asset sidebar, notebook import, picker pack, installer builds and updater. Playwright exercises the built editor on Linux with a deterministic archive fixture. | Certificate and notarization secrets (external accounts) and native platform review |
-| 2.3b editor Pro | **implemented in the alpha** | 2.3b.1 Pyodide (kernel layer + UI + CSP + `kernels.python.runtime` save + per-cell Run buttons) / 2.3b.2 a11y checker / 2.3b.3 block-diff algorithm + Compare-versions modal / 2.3b.4 annotation data layer + sidebar UI / 2.3b.4.3 reply-creation flow (IPC `annotations:save` + `--role=public\|editor` flag + Reply button) / 2.3b.5 locale data layer + read-write Compare-locales modal + Add-locale command / 2.3b.6 variant planner + sharp encoder + Generate-variants IPC + UI / 2.3b.7.1–5 non-core picker pack. Signed editorial decisions, optional signed replies and deferred video extraction. | Selection-specific comments and native platform review |
-| 2.4 EPUB bridge | **shipped** | `mdz export-epub` (yazl-based, deterministic, EPUB OCF §4.3-correct) + `mdz import-epub` (15 tests); fidelity matrix doc; round-trip CI gate; symmetric `::fig`/`::eq`/`::tab` directive round-trip | Original filenames, IDs and nested EPUB navigation remain lossy |
+| 2.3b editor Pro | **implemented in the alpha** | 2.3b.1 Pyodide (kernel layer + UI + CSP + `kernels.python.runtime` save + per-cell Run buttons) / 2.3b.2 a11y checker / 2.3b.3 block-diff algorithm + Compare-versions modal / 2.3b.4 annotation data layer + sidebar UI / 2.3b.4.3 reply-creation flow (IPC `annotations:save` + `--role=public\|editor` flag + Reply button) / 2.3b.5 locale data layer + read-write Compare-locales modal + Add-locale command / 2.3b.6 variant planner + sharp encoder + Generate-variants IPC + UI / 2.3b.7.1–5 non-core picker pack. Signed editorial decisions, selection comments, optional signed replies and deferred video extraction. | Native platform review |
+| 2.4 EPUB bridge | **shipped** | `mdz export-epub` (yazl-based, deterministic, EPUB OCF §4.3-correct) + `mdz import-epub` (15 tests); fidelity matrix doc; round-trip CI gate; chapter spine preservation and symmetric `::fig`/`::eq`/`::tab` directive round-trip | Original filenames, IDs and nested EPUB navigation remain lossy |
 | toolchain | **TypeScript 7 on Bun** | Workspace pinned to `bun@1.4.2` + `typescript ^7.0.2`. `cli/` converted from CommonJS JavaScript to ESM TypeScript (ESM command modules and Bun test suites); `@yao-pkg/pkg` dropped for `bun build --compile`. Workspace typecheck fan-out covers 5 packages (was 3). | Tighten `cli` typing: class fields are `any` and `strict` is off, pending generated types from `spec/manifest-v2.schema.json` |
 | 2.5 browser ext | **Packaged** | The reproducible MV3 ZIP includes the offline viewer and sized icons. CI exercises the viewer in Chromium. | Store review and publication |
 
@@ -282,7 +282,7 @@ maintainer, double it.
 
 Without a great viewer, no one authors MDZ.
 
-**Realistic size budget** (previous "50KB gzipped" target was wrong — KaTeX
+**Size targets** (previous "50KB gzipped" target was wrong — KaTeX
 alone is ~75KB gzipped without fonts, JSZip is ~40KB gzipped, highlight.js
 core is ~30KB gzipped):
 
@@ -292,6 +292,10 @@ core is ~30KB gzipped):
 - Archive loading (JSZip or fflate — prefer fflate, ~8KB gzipped): bundled
 - **Total first paint for text-only documents: ≤90KB gzipped**
 - **Total fully loaded with math+code+video: ≤250KB gzipped**
+
+The standalone offline build includes KaTeX and the range reader on first
+load. It currently measures about 193 KB gzipped. This exceeds the text-only
+target. A smaller split build remains a performance goal for web delivery.
 
 Deliverables:
 
@@ -763,7 +767,7 @@ is independent — sequence by user demand, not by checklist order.
 - [x] **`--role=public|editor` flag** — done 2026-04-25
       (Phase 2.3b.4.3). Main process parses `--role=<v>` from
       `process.argv` (`parseLaunchRole` in
-      `editor-desktop/src/main/main.ts`), defaults to `public`.
+      `editor-desktop/src/main/main.ts`), defaults to `editor`.
       `editorApi.getRole()` exposes it to the renderer; index.ts
       caches it once and passes through `filterAnnotationsForRole`
       before every panel refresh. Per spec: public viewers do not
@@ -772,6 +776,8 @@ is independent — sequence by user demand, not by checklist order.
       is a usability layer, not a security boundary — public
       archives still must not carry confidential comments per the
       spec's recommendation.
+- [x] The editor saves comments on selected text with a W3C `TextQuoteSelector`.
+      It checks that the selection and its context occur in the saved manuscript.
 - [x] Detached Ed25519 annotation signatures in `spec/annotations.md`. The editor requires a signing key for acceptance, rejection and changes requested. Replies may be unsigned. Verification binds decisions to manuscript and manifest bytes. A signing key alone does not establish editorial authority.
 
   **Depends on:** 2.3a.2 + signature integration.
@@ -1379,7 +1385,7 @@ the drift this session found."
       (`preload.cts` → `preload.cjs`). The smoke tests check the window
       and exposed IPC methods. Using `e2e/fixtures/sample.mdz`, the
       suite exercises open/save/reopen, 11 directive insertion scenarios,
-      snapshot reconstruction and synchronized English/French scrolling.
+      snapshot reconstruction, selection comments, legacy conversion and synchronized English/French scrolling.
       See the [Linux test instructions](editor-desktop/README.md#desktop-end-to-end-tests-on-linux).
 - [x] **Python cell scenarios.** Playwright routes requests to the pinned
       `pyodide@0.26.4` development dependency and checks the output in

@@ -167,6 +167,7 @@ count that justifies the ~150 MB Playwright install on every push.
 | Deterministic archive fixture and IPC open, save and reopen | ✅ |
 | Directive insertion, form validation and cursor placement | ✅ 11 picker scenarios |
 | Snapshot reconstruction and synchronized English/French scrolling | ✅ |
+| Comments on selected source | ✅ W3C text quote, saved annotation and legacy conversion |
 | Python cell execution and CDN failure handling | ✅ Local Pyodide 0.26.4 and simulated network failure |
 | CI integration | ✅ Linux build and Electron tests under Xvfb |
 

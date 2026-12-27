@@ -110,6 +110,8 @@
     .trust-warning { background: #fef3c7; color: #78350f; }
     .trust-error { background: #fee2e2; color: #7f1d1d; }
     .annotation-quote { margin: 0.25rem 0; padding-left: 0.6rem; border-left: 2px solid #ccc; color: #555; font-style: italic; font-size: 0.78rem; }
+    #comment-quote { max-height: 8rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #reply-dialog { max-width: min(32rem, 90vw); }
     .annotation-body { white-space: pre-wrap; word-break: break-word; }
     .annotation-replies { margin-top: 0.4rem; padding-left: 0.5rem; border-left: 1px dashed #ddd; }
     .annotation-replies .annotation { background: #f3f4f6; }
@@ -301,6 +303,7 @@
         <strong>Annotations</strong>
         <span id="annotation-count" class="asset-count">0</span>
       </div>
+      <button type="button" id="new-comment" disabled title="Select text in the source pane to comment">Comment on selection</button>
       <button type="button" id="new-decision" hidden>Record decision</button>
       <div id="annotation-list" class="annotation-list"></div>
     </div>
@@ -313,6 +316,7 @@
 <dialog id="reply-dialog" aria-labelledby="reply-heading">
   <form method="dialog">
     <h2 id="reply-heading">Reply to annotation</h2>
+    <blockquote id="comment-quote" class="annotation-quote" hidden></blockquote>
     <label id="decision-control" hidden>Decision
       <select name="decision">
         <option value="review-request-changes">Request changes</option>

@@ -42,6 +42,7 @@ import {
   findTrustWarnings,
   filterAnnotationsForRole,
   createAnnotation,
+  selectionTarget,
   type Annotation,
   type ViewerRole,
 } from "./annotations.js";
@@ -162,49 +163,69 @@ function refreshAnnotationsPanel(): void {
   }
 }
 
-decisionButton.addEventListener("click", () => void composeAnnotation());
+const commentButton = document.querySelector<HTMLButtonElement>("#new-comment")!;
+commentButton.addEventListener("click", () => void composeAnnotation({ kind: "comment" }));
+decisionButton.addEventListener("click", () => void composeAnnotation({ kind: "decision" }));
 annotationListEl.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
   if (!target.matches("button[data-annotation-action='reply']")) return;
   const parentId = target.closest<HTMLElement>("[data-annotation-id]")?.dataset.annotationId;
-  if (parentId) void composeAnnotation(parentId);
+  if (parentId) void composeAnnotation({ kind: "reply", parentId });
 });
 
-async function composeAnnotation(parentId?: string) {
-  if (!session || (!parentId && viewerRole !== "editor")) return;
+function needsConversion(doc: OpenSession): boolean {
+  return /\.mdx$/i.test(doc.path) || "mdx_version" in doc.manifest;
+}
+
+type AnnotationAction = { kind: "comment" } | { kind: "reply"; parentId: string } | { kind: "decision" };
+
+async function composeAnnotation(action: AnnotationAction) {
+  const decision = action.kind === "decision";
+  if (!session || !pane || (decision && viewerRole !== "editor")) return;
   if (!modifiedIndicator.hidden) {
     window.alert("Save the current version before annotating.");
     return;
   }
-  if (/\.mdx$/i.test(session.path)) {
-    await saveFlow();
-    if (!session || /\.mdx$/i.test(session.path)) return;
-  }
   const original = session;
+  if (needsConversion(session)) {
+    await saveFlow();
+    if (session !== original || needsConversion(session)) return;
+  }
+  const source = (session.manifest.content as { entry_point?: string })?.entry_point ?? "document.md";
+  const { from, to } = pane.getSelection();
+  const selection = action.kind === "comment" ? selectionTarget(source, pane.getContent(), from, to) : null;
+  if (action.kind === "comment" && !selection) return;
+
   const dialog = document.querySelector<HTMLDialogElement>("#reply-dialog")!;
   const form = dialog.querySelector("form")!;
   form.reset();
-  dialog.querySelector<HTMLElement>("#reply-heading")!.textContent = parentId ? "Reply to annotation" : "Record editorial decision";
-  dialog.querySelector<HTMLElement>("#decision-control")!.hidden = !!parentId;
-  dialog.querySelector<HTMLElement>("#decision-scope")!.hidden = !!parentId;
+  const message = dialog.querySelector<HTMLTextAreaElement>("[name=reply]")!;
+  message.setCustomValidity("");
+  message.oninput = () => message.setCustomValidity(message.value.trim() ? "" : "Enter a message.");
+  const quote = dialog.querySelector<HTMLElement>("#comment-quote")!;
+  quote.hidden = !selection;
+  quote.textContent = selection?.selector?.exact ?? "";
+  dialog.querySelector<HTMLElement>("#reply-heading")!.textContent = decision
+    ? "Record editorial decision" : selection ? "Comment on selection" : "Reply to annotation";
+  dialog.querySelector<HTMLElement>("#decision-control")!.hidden = !decision;
+  dialog.querySelector<HTMLElement>("#decision-scope")!.hidden = !decision;
   const sign = dialog.querySelector<HTMLInputElement>("[name=sign]")!;
-  sign.checked = !parentId;
-  sign.disabled = !parentId;
-  dialog.querySelector<HTMLButtonElement>("[value=save]")!.textContent = parentId ? "Save reply" : "Sign and save decision";
+  sign.checked = decision;
+  sign.disabled = decision;
+  dialog.querySelector<HTMLButtonElement>("[value=save]")!.textContent = decision
+    ? "Sign and save decision" : selection ? "Save comment" : "Save reply";
   dialog.returnValue = "";
   dialog.showModal();
   await new Promise<void>((done) => dialog.addEventListener("close", () => done(), { once: true }));
-  if (dialog.returnValue !== "save" || session !== original) return;
-  const values = new FormData(form);
-  const body = String(values.get("reply") ?? "").trim();
+  if (dialog.returnValue !== "save" || session !== original || !modifiedIndicator.hidden) return;
+  const body = message.value.trim();
   if (!body) return;
-  const source = (session.manifest.content as { entry_point?: string })?.entry_point ?? "document.md";
-  const motivation = values.get("decision");
+  const motivation = new FormData(form).get("decision");
   if (motivation !== "review-accept" && motivation !== "review-reject" && motivation !== "review-request-changes") return;
   const { annotation, path } = createAnnotation({
-    role: parentId ? (viewerRole === "public" ? "reader" : "reviewer") : "editor",
-    motivation: parentId ? "replying" : motivation,
-    target: parentId ?? { source },
+    role: decision ? "editor" : viewerRole === "public" ? "reader" : "reviewer",
+    motivation: decision ? motivation : selection ? "commenting" : "replying",
+    target: action.kind === "reply" ? action.parentId : selection ?? { source },
     body: { type: "TextualBody", value: body, format: "text/plain" },
   });
   const result = await window.editorApi.saveAnnotation(
@@ -724,6 +745,7 @@ async function ensurePane(initialContent: string): Promise<EditorPane> {
     {
       initialContent,
       mode: "split",
+      onSelectionChange: (selected) => { commentButton.disabled = !selected; },
       onChange: (source) => {
         if (session) setModified(source !== session.baseline);
         refreshA11y(source);
@@ -802,7 +824,7 @@ async function saveFlow(): Promise<void> {
   if (!pane || !session) return;
   const original = session;
   let destination = session.path;
-  if (/\.mdx$/i.test(destination) || "mdx_version" in session.manifest) {
+  if (needsConversion(session)) {
     const suggested = destination.replace(/\.mdx$/i, ".mdz");
     const selected = await window.editorApi.pickSave(suggested === destination
       ? destination.replace(/\.mdz$/i, "-converted.mdz") : suggested);

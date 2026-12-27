@@ -48,6 +48,8 @@ export interface EditorPaneOptions {
    * bar; preview rendering uses its own debounced path).
    */
   onChange?: (source: string) => void;
+  /** Whether the primary source selection can be annotated. */
+  onSelectionChange?: (selected: boolean) => void;
   /**
    * Optional hook that fires AFTER each preview-pane render.
    * Phase 2.3b.1.3 uses this to inject per-cell Run buttons into
@@ -61,6 +63,7 @@ export interface EditorPaneOptions {
 export interface EditorPane {
   /** Read the current source. */
   getContent(): string;
+  getSelection(): { from: number; to: number };
   /** Replace the source (e.g. when opening a new archive). */
   setContent(source: string): void;
   /** Get the current view mode. */
@@ -148,6 +151,10 @@ export async function createEditorPane(
       ]),
       markdown(),
       EditorView.updateListener.of((u) => {
+        if (u.selectionSet || u.docChanged) {
+          const { from, to } = u.state.selection.main;
+          opts.onSelectionChange?.(from < to && /\S/.test(u.state.sliceDoc(from, to)));
+        }
         if (!u.docChanged) return;
         const source = u.state.doc.toString();
         opts.onChange?.(source);
@@ -163,6 +170,7 @@ export async function createEditorPane(
 
   return {
     getContent: () => view.state.doc.toString(),
+    getSelection: () => view.state.selection.main,
     setContent: (source) => {
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: source } });
       // dispatch fires updateListener which schedules the debounce —
