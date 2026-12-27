@@ -737,7 +737,7 @@ re-execution is an optional enhancement.
 
 ### 11.2 Syntax
 
-```markdown
+````markdown
 ::cell{language="python" kernel="python3" execution_count=1}
 ```python
 import numpy as np
@@ -751,7 +751,7 @@ print(y.mean())
 -1.0710910196693217e-17
 ```
 ::output{type="image" mime="image/png" src="assets/images/cell-1-fig.png"}
-```
+````
 
 The outer `::cell{}` declares the cell. A single triple-backtick code
 block inside holds the source. Zero or more `::output{}` blocks hold

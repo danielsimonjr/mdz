@@ -18,15 +18,35 @@ bun run test
 bun run build
 ```
 
-The test suite exercises archive I/O, annotations, signing and renderer
-helpers. `bun run test:e2e` additionally needs the native Electron executable,
-Playwright and a display. The smoke and open/save scenarios are separate
-from the unit suite. Some interactive scenarios are still skipped.
+The unit suite exercises archive I/O, annotations, signing and renderer
+helpers.
+
+### Desktop end-to-end tests on Linux
+
+Keep the optional Electron and Playwright dependencies installed. The
+tests launch the built app, so rerun `bun run build` after source changes.
+From `editor-desktop/`, use a Linux desktop or install Xvfb, `xauth` and
+the Electron runtime libraries for a headless run.
+
+```sh
+# Download the native executable if Bun skipped Electron's install script.
+node ../node_modules/electron/install.js
+xvfb-run -a bun run test:e2e
+```
+
+With a display already available, run `bun run test:e2e` directly.
+Playwright uses the editor's own Electron executable. The suite checks
+the preload bridge, archive open/save, directive insertion, version
+comparison and synchronized locale scrolling. The Python cell scenarios
+use local files from the pinned `pyodide@0.26.4` development dependency
+for execution and simulate a failed CDN request separately.
 
 ## Reading and reviewing
 
 Open a document with **File → Open**. Saving an older archive prompts for
-a new MDZ path. Keep the original if you need to verify old signatures.
+a new MDZ path. The editor leaves the original file intact. Convert older
+annotation keys with `mdz convert old.mdx -o copy.mdz`. Signed archives
+and archives with manifest checksums require reissue by the authoring tool.
 
 The default public view filters private review material. Launch with
 `--role=editor` to work on editorial decisions. This flag only selects a

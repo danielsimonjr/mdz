@@ -264,4 +264,59 @@ it("normalizes legacy manifest and annotation keys when opening archives", async
   const doc = await MDZDocument.open(await zip.generateAsync({ type: "uint8array" }));
   expect(doc.manifest.toObject()).toEqual({ ...manifest, mdz_version });
   expect(doc.getAnnotations()).toEqual([{ "mdz:status": "open", "mdz:replies": [] }]);
+  const reopened = await MDZDocument.open(await doc.clone().saveAsUint8Array());
+  expect(reopened.getAnnotations()).toEqual(doc.getAnnotations());
+});
+
+it.each(["status", "replies"])("rejects ambiguous annotation %s keys", async field => {
+  const zip = new JSZip();
+  zip.file("manifest.json", MDZDocument.create("Ambiguous").manifest.toJSON());
+  zip.file("document.md", "Original");
+  zip.file("annotations/annotations.json", JSON.stringify({
+    annotations: [{ ["mdx:" + field]: null, ["mdz:" + field]: null }],
+  }));
+  await expect(MDZDocument.open(await zip.generateAsync({ type: "uint8array" })))
+    .rejects.toThrow(/conflicting annotation fields/i);
+});
+
+describe("protected legacy archives", () => {
+  it.each([
+    ["single signature", { signature: { signed_by: "author" } }],
+    ["signature chain", { signatures: [{ signature: "original" }] }],
+    ["manifest checksum", { integrity: { manifest_checksum: "sha256:original" } }],
+    ["detached signatures", undefined],
+  ] as const)("keeps %s readable but blocks reserialization, including clones", async (_, security) => {
+    const zip = new JSZip();
+    const { mdz_version, ...manifest } = MDZDocument.create("Protected").manifest.toObject();
+    zip.file("manifest.json", JSON.stringify({ ...manifest, mdx_version: mdz_version, security }));
+    zip.file("document.md", "Original");
+    if (!security) zip.file("security/signatures.json", '{"signatures":[]}');
+    const doc = await MDZDocument.open(await zip.generateAsync({ type: "uint8array" }));
+    expect(doc.content).toBe("Original");
+    await expect(doc.save()).rejects.toThrow(/protected legacy archive/i);
+    await expect(doc.clone().saveAsUint8Array()).rejects.toThrow(/protected legacy archive/i);
+  });
+
+  it("recognizes protected legacy files by suffix or media type", async () => {
+    const zip = new JSZip();
+    zip.file("manifest.json", MDZDocument.create("Protected").manifest.toJSON());
+    zip.file("document.md", "Original");
+    zip.file("security/signatures.json", '{"signatures":[]}');
+    const bytes = await zip.generateAsync({ type: "arraybuffer" });
+    const file = await MDZDocument.openFile(new File([bytes], "paper.MDX"));
+    const blob = await MDZDocument.open(new Blob([bytes], { type: "application/vnd.mdx-container+zip" }));
+    await expect(file.save()).rejects.toThrow(/protected legacy archive/i);
+    await expect(blob.save()).rejects.toThrow(/protected legacy archive/i);
+  });
+
+  it("protects signed archives when annotation keys alone need migration", async () => {
+    const zip = new JSZip();
+    zip.file("manifest.json", MDZDocument.create("Protected").manifest.toJSON());
+    zip.file("document.md", "Original");
+    zip.file("security/signatures.json", '{"signatures":[]}');
+    zip.file("annotations/annotations.json", '{"annotations":[{"mdx:status":"open"}]}');
+    const doc = await MDZDocument.open(await zip.generateAsync({ type: "uint8array" }));
+    expect(doc.getAnnotations()[0]["mdz:status"]).toBe("open");
+    await expect(doc.saveAsArrayBuffer()).rejects.toThrow(/protected legacy archive/i);
+  });
 });

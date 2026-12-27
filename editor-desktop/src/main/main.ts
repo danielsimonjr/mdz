@@ -26,6 +26,7 @@ import { promises as fsp, existsSync } from "node:fs";
 
 import {
   DeferredVideos,
+  isLegacyArchive,
   openArchive,
   saveArchive,
   ArchiveOpenError,
@@ -78,7 +79,16 @@ const __dirname = dirname(__filename);
 /** Node fs adapter — production-side `FsLike`. */
 const nodeFs: FsLike = {
   readFile: (path) => fsp.readFile(path),
-  writeFile: (path, bytes) => fsp.writeFile(path, bytes),
+  writeFile: async (path, bytes, exclusive) => {
+    try {
+      await fsp.writeFile(path, bytes, { flag: exclusive ? "wx" : "w" });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        throw new ArchiveSaveError("Choose a new .mdz filename.");
+      }
+      throw error;
+    }
+  },
   exists: async (path) => existsSync(path),
 };
 
@@ -113,7 +123,7 @@ function createWindow(): void {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
-      preload: join(__dirname, "..", "preload", "preload.js"),
+      preload: join(__dirname, "..", "preload", "preload.cjs"),
     },
   });
 
@@ -130,7 +140,7 @@ function createWindow(): void {
 
 let currentVideos: DeferredVideos | undefined;
 let currentVideoId = 0;
-let currentRevision: { path: string; digest: string } | undefined;
+let currentRevision: { path: string; digest: string; legacy: boolean } | undefined;
 
 ipcMain.handle("archive:video", (_e, id: number, path: string) => {
   if (!currentVideos || id !== currentVideoId) throw new ArchiveOpenError("Archive changed.");
@@ -142,7 +152,7 @@ ipcMain.handle("archive:open", async (_e, path: string) => {
     const videos = new DeferredVideos();
     const archive = await openArchive(path, nodeFs, videos);
     currentVideos = videos;
-    currentRevision = { path, digest: revision(archive) };
+    currentRevision = { path, digest: revision(archive), legacy: isLegacyArchive(archive) };
     return { ok: true, archive: { ...archive, videoId: ++currentVideoId, videos: videos.sizes } };
   } catch (e) {
     if (e instanceof ArchiveOpenError) {
@@ -162,26 +172,30 @@ ipcMain.handle("archive:save", async (_e, path: string, payload: {
   try {
     const assetMap = new Map(payload.assets);
     // Replies are persisted independently. Keep their exact bytes on subsequent saves.
-    const source = payload.sourcePath ?? path;
+    const source = payload.sourcePath ?? currentRevision?.path ?? path;
+    let previous;
     if (await nodeFs.exists(source)) {
-      const previous = await openArchive(source, nodeFs, new DeferredVideos());
+      previous = await openArchive(source, nodeFs, new DeferredVideos());
       for (const [entry, data] of previous.entries) {
         if (entry.startsWith("annotations/") || entry === "security/signatures.json" ||
             entry.startsWith("history/") || entry === "references.json") {
           assetMap.set(entry, data);
         }
       }
+    } else if (payload.sourcePath || currentRevision) {
+      throw new ArchiveSaveError("The source archive is missing. Reopen it before saving.");
     }
     await saveArchive(
       path,
       { manifest: payload.manifest, content: payload.content, assets: assetMap },
       nodeFs,
+      previous,
     );
     const saved = await openArchive(path, nodeFs, new DeferredVideos());
-    currentRevision = { path, digest: revision(saved) };
+    currentRevision = { path, digest: revision(saved), legacy: isLegacyArchive(saved) };
     return { ok: true };
   } catch (e) {
-    if (e instanceof ArchiveSaveError) {
+    if (e instanceof ArchiveSaveError || e instanceof ArchiveOpenError) {
       return { ok: false, error: e.message };
     }
     throw e;
@@ -246,6 +260,7 @@ ipcMain.handle(
       if (decision && launchRole !== "editor") throw new ArchiveSaveError("Editor mode required.");
       const expected = currentRevision;
       if (!expected || archivePath !== expected.path) throw new ArchiveSaveError("Open the document first.");
+      if (expected.legacy) throw new ArchiveSaveError("Legacy archives are read-only. Save a new .mdz copy before annotating.");
       let key;
       if (signReply || decision) {
         if (!mainWindow) return { ok: false, error: "No active window." };
@@ -333,7 +348,7 @@ app.whenReady().then(() => {
   // current version's update channel, so checkForUpdates resolves
   // with `update-not-available` — that's the intended steady state
   // for a pre-release build.
-  if (autoUpdater) {
+  if (autoUpdater && process.env.MDZ_EDITOR_E2E !== "1") {
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = true;
     // Logger output goes to the Electron app's userData/logs dir;

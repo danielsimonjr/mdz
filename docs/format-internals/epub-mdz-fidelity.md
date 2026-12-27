@@ -4,8 +4,6 @@
 `mdz import-epub`. Lives in `docs/format-internals/` because it's a
 tooling artifact, not a normative spec.
 
-**Last reviewed:** 2026-04-24.
-
 ---
 
 ## Why this document exists
@@ -36,6 +34,7 @@ ROADMAP §2.4 "Publish this prominently").
 | `manifest.document.keywords` | `<dc:subject>` per keyword | None |
 | `manifest.document.accessibility.features` | `<meta property="schema:accessibilityFeature">` | None |
 | Markdown body | XHTML via `marked` | Hard-wrap normalization, footnote rendering style |
+| Standalone `<!-- mdz:chapter-break -->` comments | Separate XHTML documents, ordered spine and navigation links | Blank sections omitted |
 | Images in `manifest.assets.images` | Copied to `OPS/Images/` + `<item>` in OPF manifest | None |
 | `::cell` source code | `<pre><code>` | Cell metadata (kernel, execution_count) dropped |
 | `::cell` cached `::output` text | `<pre>` after the source block | None for stream output |
@@ -73,7 +72,7 @@ checkpoint the MDZ first — the EPUB cannot reconstruct what's lost.
 | `<dc:subject>` | `manifest.document.keywords` | None |
 | `<meta property="dcterms:modified">` | `manifest.document.modified` | None |
 | `<meta property="schema:accessibilityFeature">` | `manifest.document.accessibility.features[]` | None |
-| Spine in reading order | Concatenated into single `document.md`, joined by `---` HR | Per-chapter file structure flattened |
+| Spine in reading order | One `document.md` with `<!-- mdz:chapter-break -->` between items | Original filenames and item IDs dropped |
 | XHTML body | Markdown via `turndown` | HTML elements without markdown equivalents (`<aside>`, `<details>`, complex tables) round-trip via raw HTML — semantics preserved, source readability degrades |
 | Images in OPF manifest | Copied to `assets/images/`, paths rewritten in markdown | None |
 | `nav.xhtml` table of contents | **Dropped** — regenerable from headings | None recoverable |
@@ -114,30 +113,40 @@ feature surface and the round-trip carries more weight.
 
 ## Round-trip EPUB → MDZ → EPUB
 
-Less lossy than the inverse — both formats agree on prose + images
-+ basic metadata. Losses come from:
+The importer joins spine items in reading order. Keep the following
+comment on its own line between chapters, with blank lines on both sides.
 
-1. The original EPUB's `nav.xhtml` is dropped on import (regenerable
-   from MDZ headings on re-export, but not byte-identical).
-2. Per-chapter file structure flattens into one `document.md` on
-   import; on re-export the entire body becomes a single XHTML file
-   in the spine. Readers that pre-paginate (Apple Books, Kindle)
-   will treat it differently.
-3. Page-list / SSML / fixed-layout features are dropped on import
-   and cannot be reconstructed.
+```markdown
+# Introduction
 
-If your toolchain depends on per-chapter spine structure, this is the
-right place to switch to a real EPUB editor (Sigil, Calibre).
+Opening text.
+
+<!-- mdz:chapter-break -->
+
+# Results
+
+Results text.
+```
+
+Export creates `OPS/Text/chapter-1.xhtml`, `chapter-2.xhtml` and so on.
+Each chapter gets an OPF manifest item, a spine entry and a navigation
+link. The first heading supplies the navigation label. Chapters without
+headings use `Chapter N`. Original paths, item IDs, custom navigation
+labels and nested table-of-contents structure are lost.
+
+Leading, trailing and consecutive markers do not add blank chapters.
+Ordinary horizontal rules, inline examples, fenced code and markers
+inside labeled directives do not start chapters. A single chapter keeps
+`OPS/Text/content.xhtml` and the book title. Page lists, SSML and fixed
+layout still require separate editorial work.
 
 ---
 
 ## CI testing
 
-`tests/integration/epub_roundtrip.test.js` runs both directions
-against a comprehensive fixture and asserts the documented losses (no
-more, no less). When new MDZ features are added that the EPUB bridge
-should preserve, both the fidelity matrix entry and the test must
-update together.
+From `cli/`, run `bun test test/export-epub.test.ts test/import-epub.test.ts`.
+The tests cover marker handling, metadata, chapter order, navigation,
+image references and a second export after re-import.
 
 ---
 

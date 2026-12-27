@@ -563,15 +563,18 @@ runCellsBtn.addEventListener("click", () => {
     runCellsBtn.disabled = true;
     runCellsBtn.textContent = "Loading Python…";
     try {
+      const originalSession = session;
       const source = pane.getContent();
-      const cells = extractPythonCells(source);
+      const cells = extractPythonCells(source).filter(cell => cell.attributes.frozen !== "true");
       if (cells.length === 0) {
         titleEl.textContent = "No Python cells in document.";
         return;
       }
       const kernel = await getPythonKernel();
+      if (session !== originalSession || pane.getContent() !== source) return;
       runCellsBtn.textContent = `Running ${cells.length} cell${cells.length === 1 ? "" : "s"}…`;
       const runs = await runCells(cells, kernel);
+      if (session !== originalSession || pane.getContent() !== source) return;
       const updated = insertOutputs(source, runs);
       pane.setContent(updated);
       const errored = runs.find((r) => r.result.status === "error");
@@ -732,15 +735,18 @@ async function ensurePane(initialContent: string): Promise<EditorPane> {
         const asset = await assetStore.materialize(path);
         return asset ? URL.createObjectURL(new Blob([asset.bytes as BlobPart], { type: asset.mimeType })) : null;
       },
-      onPreviewRendered: (host) => {
+      onPreviewRendered: (host, markdown) => {
+        const original = session;
         // Phase 2.3b.1.3: inject Run buttons next to each Python
         // cell. Idempotent — re-renders on debounced source updates
         // don't duplicate buttons.
         attachCellRunButtons(host, {
+          markdown,
+          isCurrent: () => session === original && pane?.getContent() === markdown,
           getKernel: () => getPythonKernel(),
-          onCellRun: (synthetic, result) => {
+          onCellRun: (cell, result) => {
             if (!pane) return;
-            const updated = spliceSingleCellOutput(pane.getContent(), synthetic.source, result);
+            const updated = spliceSingleCellOutput(markdown, cell.source, result, cell.index);
             if (updated !== pane.getContent()) {
               pane.setContent(updated);
               if (session) setModified(true);
@@ -796,8 +802,10 @@ async function saveFlow(): Promise<void> {
   if (!pane || !session) return;
   const original = session;
   let destination = session.path;
-  if (/\.mdx$/i.test(destination)) {
-    const selected = await window.editorApi.pickSave(destination.replace(/\.mdx$/i, ".mdz"));
+  if (/\.mdx$/i.test(destination) || "mdx_version" in session.manifest) {
+    const suggested = destination.replace(/\.mdx$/i, ".mdz");
+    const selected = await window.editorApi.pickSave(suggested === destination
+      ? destination.replace(/\.mdz$/i, "-converted.mdz") : suggested);
     if (!selected || session !== original) return;
     if (!/\.mdz$/i.test(selected)) {
       titleEl.textContent = "Choose a filename ending in .mdz.";
@@ -842,6 +850,10 @@ async function saveFlow(): Promise<void> {
   if (session !== original) return;
   session.path = destination;
   pathEl.textContent = destination;
+  if ("mdx_version" in manifestCopy) {
+    manifestCopy.mdz_version = manifestCopy.mdx_version;
+    delete manifestCopy.mdx_version;
+  }
   session.manifest = manifestCopy;
   session.baseline = content;
   setModified(false);

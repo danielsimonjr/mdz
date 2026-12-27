@@ -20,7 +20,7 @@
  */
 import type { KernelResult, PythonKernel, RunOptions } from "./python-kernel.js";
 
-const CELL_OPEN_RE = /^::cell\{([^}]*)\}/;
+const CELL_OPEN_RE = /^::cell\{([^}]*)\}\s*$/;
 const FENCE_RE = /^```(\w*)/;
 
 export interface PythonCell {
@@ -61,7 +61,18 @@ export function extractPythonCells(markdown: string): PythonCell[] {
   let i = 0;
   while (i < lines.length) {
     const m = CELL_OPEN_RE.exec(lines[i]);
-    if (!m) { i++; continue; }
+    if (!m) {
+      // Quoted examples and cached outputs can contain complete cell directives.
+      // Never treat code within another Markdown fence as executable input.
+      const outer = /^ {0,3}(`{3,}|~{3,})/.exec(lines[i])?.[1];
+      i++;
+      if (outer) {
+        const end = new RegExp(`^ {0,3}${outer[0]}{${outer.length},}\\s*$`);
+        while (i < lines.length && !end.test(lines[i])) i++;
+        i++;
+      }
+      continue;
+    }
     const attrs = parseAttrs(m[1]);
     if ((attrs.language ?? "").toLowerCase() !== "python") { i++; continue; }
     const startLine = i + 1;
@@ -74,7 +85,7 @@ export function extractPythonCells(markdown: string): PythonCell[] {
     const fence = lines[j].match(/^(`{3,}|~{3,})/)?.[1] ?? "```";
     const sourceStart = j + 1;
     let k = sourceStart;
-    while (k < lines.length && !lines[k].startsWith(fence)) k++;
+    while (k < lines.length && lines[k].trimEnd() !== fence) k++;
     if (k >= lines.length) break; // unterminated fence
     const source = lines.slice(sourceStart, k).join("\n");
     const endLine = k + 1;

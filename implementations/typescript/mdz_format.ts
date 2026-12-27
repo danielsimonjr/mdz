@@ -1635,6 +1635,23 @@ export function cleanObject<T extends object>(obj: PlainObject<T>): Partial<T> {
 // MDZManifest Class
 // ============================================================================
 
+function parseArchiveManifest(json: string): { data: MDZManifestData; legacy: boolean } {
+  const data = JSON.parse(json);
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("Invalid MDZ manifest");
+  }
+  const legacy = "mdx_version" in data;
+  if (legacy) {
+    if ("mdz_version" in data) throw new Error("Conflicting manifest version fields");
+    data.mdz_version = data.mdx_version;
+    delete data.mdx_version;
+  }
+  if (typeof data.mdz_version !== "string" || !data.mdz_version.trim()) {
+    throw new Error("Invalid or missing mdz_version");
+  }
+  return { data, legacy };
+}
+
 /**
  * Manages the MDZ document manifest.
  *
@@ -1701,19 +1718,7 @@ export class MDZManifest {
    * @returns A new MDZManifest instance
    */
   static fromJSON(json: string): MDZManifest {
-    const data = JSON.parse(json);
-    if (!data || typeof data !== "object" || Array.isArray(data)) {
-      throw new Error("Invalid MDZ manifest");
-    }
-    if ("mdx_version" in data) {
-      if ("mdz_version" in data) throw new Error("Conflicting manifest version fields");
-      data.mdz_version = data.mdx_version;
-      delete data.mdx_version;
-    }
-    if (typeof data.mdz_version !== "string" || !data.mdz_version.trim()) {
-      throw new Error("Invalid or missing mdz_version");
-    }
-    return MDZManifest.fromObject(data);
+    return MDZManifest.fromObject(parseArchiveManifest(json).data);
   }
 
   /**
@@ -2338,6 +2343,8 @@ export class MDZDocument {
   private _assets: Map<string, Uint8Array>;
   private _versions: VersionEntry[];
   private _annotations: Annotation[];
+  // Remember the input state even after the caller edits the normalized model.
+  private _protectedLegacy = false;
 
   /**
    * Creates a new MDZDocument instance.
@@ -2425,7 +2432,8 @@ export class MDZDocument {
 
     // Load the ZIP archive
     const zip = new JSZip();
-    await zip.loadAsync(data);
+    const blob = typeof Blob !== "undefined" && data instanceof Blob ? data : undefined;
+    await zip.loadAsync(blob ? await blob.arrayBuffer() : data);
 
     // Read and parse manifest
     const manifestFile = zip.file("manifest.json");
@@ -2433,7 +2441,10 @@ export class MDZDocument {
       throw new Error("Invalid MDZ file: missing manifest.json");
     }
     const manifestText = await manifestFile.async("text");
-    doc._manifest = MDZManifest.fromJSON(manifestText);
+    const parsed = parseArchiveManifest(manifestText);
+    doc._manifest = MDZManifest.fromObject(parsed.data);
+    let legacy = parsed.legacy || blob?.type === "application/vnd.mdx-container+zip" ||
+      (typeof File !== "undefined" && data instanceof File && /\.mdx$/i.test(data.name));
 
     // Read main content
     const entryPoint = doc._manifest.entryPoint;
@@ -2475,17 +2486,27 @@ export class MDZDocument {
       doc._annotations = annotationsData.annotations || [];
       // Normalize legacy keys at the archive boundary, preserving opaque IDs.
       for (const annotation of doc._annotations) {
-        const legacy = annotation as Annotation & {
+        if (("mdx:status" in annotation && "mdz:status" in annotation) ||
+            ("mdx:replies" in annotation && "mdz:replies" in annotation)) {
+          throw new Error("Conflicting annotation fields");
+        }
+        if ("mdx:status" in annotation || "mdx:replies" in annotation) legacy = true;
+        const original = annotation as Annotation & {
           "mdx:status"?: string;
           "mdx:replies"?: AnnotationReply[];
         };
-        if ("mdx:status" in legacy) annotation["mdz:status"] ??= legacy["mdx:status"];
-        if ("mdx:replies" in legacy) annotation["mdz:replies"] ??= legacy["mdx:replies"];
-        delete legacy["mdx:status"];
-        delete legacy["mdx:replies"];
+        if ("mdx:status" in original) annotation["mdz:status"] ??= original["mdx:status"];
+        if ("mdx:replies" in original) annotation["mdz:replies"] ??= original["mdx:replies"];
+        delete original["mdx:status"];
+        delete original["mdx:replies"];
       }
     }
 
+    const security = parsed.data.security;
+    doc._protectedLegacy = legacy && Boolean(
+      security?.signature || security?.signatures?.length ||
+      security?.integrity?.manifest_checksum || zip.file("security/signatures.json")
+    );
     return doc;
   }
 
@@ -2496,8 +2517,7 @@ export class MDZDocument {
    * @returns Promise resolving to the MDZDocument
    */
   static async openFile(file: File): Promise<MDZDocument> {
-    const arrayBuffer = await file.arrayBuffer();
-    return MDZDocument.open(arrayBuffer);
+    return MDZDocument.open(file);
   }
 
   // --------------------------------------------------------------------------
@@ -3153,6 +3173,13 @@ export class MDZDocument {
    * ```
    */
   async save(options: SaveOptions = {}): Promise<Blob> {
+    if (this._protectedLegacy) {
+      throw new Error(
+        "Cannot save a protected legacy archive. Reissue it with the original authoring tool " +
+        "to avoid invalidating signatures or the manifest checksum."
+      );
+    }
+
     // Validate manifest
     const errors = this._manifest.validate();
     if (errors.length > 0) {
@@ -3271,6 +3298,7 @@ export class MDZDocument {
     doc._manifest = MDZManifest.fromObject(
       JSON.parse(JSON.stringify(this._manifest.toObject()))
     );
+    doc._protectedLegacy = this._protectedLegacy;
     doc._content = this._content;
     doc._assets = new Map(this._assets);
     doc._versions = JSON.parse(JSON.stringify(this._versions));

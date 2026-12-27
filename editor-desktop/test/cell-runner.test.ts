@@ -42,6 +42,12 @@ describe("extractPythonCells", () => {
     expect(extractPythonCells("# just prose\n")).toEqual([]);
   });
 
+  it("does not execute directives quoted in Markdown examples or cached output", () => {
+    const source = "::cell{language=python}\n```python\nprint(1)\n```";
+    const md = ["````markdown", source, "````", "::output{type=stdout}", "````", source, "````", source].join("\n");
+    expect(extractPythonCells(md).map(cell => cell.startLine)).toEqual([14]);
+  });
+
   it("extracts a single python cell", () => {
     const md = [
       "::cell{language=python kernel=python3}",

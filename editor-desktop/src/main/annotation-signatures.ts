@@ -1,7 +1,7 @@
 /** Detached JWS profile in spec/annotations.md. Keys never leave the main process. */
 import { createHash, createPrivateKey, createPublicKey, sign, verify, type KeyObject } from "node:crypto";
 import { zipSync } from "fflate";
-import { ArchiveSaveError, type OpenedArchive } from "./archive-io.js";
+import { ArchiveSaveError, assertEditable, type OpenedArchive } from "./archive-io.js";
 
 const indexPath = "security/signatures.json";
 const typ = "mdz-annotation+jws";
@@ -72,6 +72,7 @@ export function verifyAnnotation(jws: string, opened: OpenedArchive, path: strin
 
 /** Append without reserializing the existing manifest, annotations or manuscript. */
 export function appendAnnotation(opened: OpenedArchive, path: string, json: string, key?: KeyObject) {
+  assertEditable(opened);
   const entries = new Map(opened.entries);
   if (!/^annotations\/[\w-]+\.json$/.test(path) || entries.has(path)) {
     throw new ArchiveSaveError("Unsafe or duplicate annotation path.");

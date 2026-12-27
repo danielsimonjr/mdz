@@ -1,30 +1,49 @@
-/**
- * Phase 2.3a.7 baseline: the Compare modals from Phase 2.3b.3
- * (versions) and 2.3b.5 (locales).
- *
- * `.skip`-marked: relies on the same fixture archive as
- * `open-save-roundtrip.spec.ts`, plus a delta-snapshots-v1 chain and
- * at least two locales (`document.en.md` + `document.fr.md`). The
- * fixture builder will produce both as part of Phase 2.3a.7.1.
- *
- * Once unskipped:
- *   - Compare versions: open the modal, select two snapshots, assert
- *     the block-diff renders insertion / deletion markers and that
- *     paragraph-aligned sync-scroll keeps the two panes in lockstep.
- *   - Compare locales: open the side-by-side view, scroll the source
- *     pane, assert the target pane scrolls proportionally.
- */
-
-import { test, expect } from "./fixtures/electron-app.js";
+import { test, expect, openSample } from "./fixtures/electron-app.js";
 
 test.describe("compare modals", () => {
-  test.skip("compare-versions diff renders block-diff markers", async ({ page }) => {
-    void page;
-    expect(true).toBe(true);
+  test.beforeEach(async ({ app, page }) => openSample(app, page));
+
+  test("compares the live draft against the base and reconstructed snapshots", async ({ page }) => {
+    const editor = page.locator(".cm-content");
+    await editor.focus();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.keyboard.insertText("## Draft addition");
+
+    await page.getByRole("button", { name: "Compare versions" }).click();
+    const modal = page.locator("dialog.diff-modal");
+    const version = modal.getByLabel("Snapshot version");
+    await expect(version).toHaveValue("1");
+    await expect(modal.locator(".block-added")).toContainText("Draft addition");
+    await expect(modal.locator(".block-removed")).toHaveCount(0);
+
+    await version.selectOption("2");
+    await expect(modal.locator(".block-removed")).toContainText("Updated for snapshot v2.");
+    await expect(modal.locator(".block-added")).toContainText("Draft addition");
+    await version.selectOption("1");
+    await expect(modal.locator(".block-removed")).toHaveCount(0);
+    await modal.getByRole("button", { name: "Close" }).click();
+    await expect(modal).toHaveCount(0);
   });
 
-  test.skip("compare-locales sync-scroll stays paragraph-aligned", async ({ page }) => {
-    void page;
-    expect(true).toBe(true);
+  test("aligns the English and French paragraphs when scrolling both ways", async ({ page }) => {
+    await page.setViewportSize({ width: 850, height: 250 });
+    await page.locator("#locale-btn").click();
+    const modal = page.locator("dialog.locale-modal");
+    const left = modal.locator(".left-pane");
+    const right = modal.getByLabel("Sibling locale source");
+    await expect(modal.getByLabel("Sibling locale", { exact: true })).toHaveValue("fr");
+    await expect(left).toContainText("E2E sample");
+    await expect(right).toHaveValue(/Échantillon e2e/);
+
+    // The figure starts at source line 8 in English and 5 in French.
+    await left.evaluate(el => { el.scrollTop = 7 * parseFloat(getComputedStyle(el).lineHeight); });
+    await expect.poll(() => right.evaluate(el =>
+      Math.round(el.scrollTop / parseFloat(getComputedStyle(el).lineHeight)))).toBe(4);
+    await right.evaluate(el => { el.scrollTop = 0; });
+    await expect.poll(() => left.evaluate(el => el.scrollTop)).toBe(0);
+    await modal.getByRole("button", { name: "Close" }).click();
+    await expect(modal).toHaveCount(0);
   });
 });

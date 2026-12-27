@@ -61,3 +61,31 @@ it.each(["review-accept", "review-reject", "review-request-changes"])(
     expect(verifyAnnotation(jws, signed, path, pair.publicKey)).toBe(false);
   },
 );
+
+it("blocks signed and unsigned annotation writes to legacy paths or manifests", () => {
+  const { privateKey } = generateKeyPairSync("ed25519");
+  for (const archive of [
+    { ...opened, path: "old.MDX" },
+    { ...opened, manifest: { ...opened.manifest, mdx_version: "1.1.0" } },
+  ]) {
+    expect(() => appendAnnotation(archive, path, json)).toThrow("read-only");
+    expect(() => appendAnnotation(archive, path, json, privateKey)).toThrow("read-only");
+    expect(archive.entries.has(path)).toBe(false);
+  }
+});
+
+it("keeps earlier signed annotations when signing another canonical reply", () => {
+  const pair = generateKeyPairSync("ed25519");
+  const first = unzipSync(appendAnnotation(opened, path, json, pair.privateKey).zip);
+  const next = "annotations/reply-2.json";
+  const second = unzipSync(appendAnnotation(
+    { ...opened, entries: new Map(Object.entries(first)) }, next,
+    JSON.stringify({ ...JSON.parse(json), id: next }), pair.privateKey,
+  ).zip);
+  const archive = { ...opened, entries: new Map(Object.entries(second)) };
+  const index = JSON.parse(new TextDecoder().decode(second["security/signatures.json"]));
+  expect(index.signatures).toHaveLength(2);
+  for (const signature of index.signatures) {
+    expect(verifyAnnotation(signature.jws, archive, signature.path, pair.publicKey)).toBe(true);
+  }
+});

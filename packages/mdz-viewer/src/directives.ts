@@ -113,16 +113,12 @@ export function resolveLabels(language: string | undefined): Record<LabeledKind,
  *   <source>
  *   ```
  *
- * The blank line between the marker and the fence is REQUIRED — the
- * spec uses it to disambiguate `::cell{...}` followed immediately by
- * a fence (which is a reader's mistake — the fence belongs to the
- * cell) from `::cell{...}` followed by prose (a stand-alone marker).
- *
- * `[\s\S]` rather than `.` so the body matches across newlines without
- * needing the `s` flag.
+ * Accept the adjacent fences in §11.2 and the spaced form. Match
+ * the opening fence length so triple backticks inside a longer
+ * output fence remain part of the cached output.
  */
-const CELL_BLOCK = /^::cell\{([^}]*)\}[ \t]*\r?\n\r?\n[ \t]*```([a-zA-Z0-9_-]*)[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```[ \t]*$/gm;
-const OUTPUT_BLOCK_FENCED = /^::output\{([^}]*)\}[ \t]*\r?\n\r?\n[ \t]*```([a-zA-Z0-9_-]*)[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```[ \t]*$/gm;
+const CELL_BLOCK = /^::cell\{([^}\r\n]*)\}[ \t]*\r?\n(?:[ \t]*\r?\n)*[ \t]*(`{3,})([a-zA-Z0-9_-]*)[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\2[ \t]*$/gm;
+const OUTPUT_BLOCK_FENCED = /^::output\{([^}\r\n]*)\}[ \t]*\r?\n(?:[ \t]*\r?\n)*[ \t]*(`{3,})([a-zA-Z0-9_-]*)[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\2[ \t]*$/gm;
 /**
  * `::output{type=image src=path}` standalone form — no fenced body
  * because the output is a referenced asset, not inline text. Used for
@@ -243,10 +239,10 @@ export function processDirectives(md: string, opts: DirectiveOptions): string {
   const style = opts.citationStyle ?? "chicago-author-date";
 
   // Stage 1 — multi-line block substitutions for cells + outputs.
-  let staged = resolved.replace(CELL_BLOCK, (_, attrs, lang, source) =>
+  let staged = resolved.replace(CELL_BLOCK, (_, attrs, _fence, lang, source) =>
     renderCellBlock(attrs, lang, source),
   );
-  staged = staged.replace(OUTPUT_BLOCK_FENCED, (_, attrs, lang, body) =>
+  staged = staged.replace(OUTPUT_BLOCK_FENCED, (_, attrs, _fence, lang, body) =>
     renderOutputBlock(attrs, lang, body),
   );
   staged = staged.replace(OUTPUT_IMAGE_LINE, (_, attrs) =>
@@ -656,4 +652,3 @@ function renderOutputImage(attrBody: string): string {
   const mime = pickAttr(attrBody, "mime") ?? "";
   return `<div class="mdz-output mdz-output-image${classToken("mdz-output-mime", mime)}"><img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}"/></div>`;
 }
-

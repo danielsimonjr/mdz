@@ -5,7 +5,7 @@
  * This is the "is the boat floating?" test. If this passes we know:
  *   - The main process built and Electron can spawn it
  *   - Vite renderer bundle loaded into the BrowserWindow
- *   - preload.ts ran and exposed editorApi via contextBridge
+ *   - preload.cts ran and exposed editorApi via contextBridge
  *
  * Every other e2e spec depends on those three things, so failing this
  * makes the rest moot.

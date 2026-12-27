@@ -18,7 +18,8 @@ A suffix alone does not establish the content type.
 3. Map the earlier field to `mdz_version` in the in-memory model before
    schema and profile validation. The schemas describe the canonical form.
 4. For earlier annotations, read `mdx:status` and `mdx:replies` as
-   `mdz:status` and `mdz:replies`. Preserve existing IDs, references and
+   `mdz:status` and `mdz:replies`. Reject an annotation that includes both
+   spellings of the same property. Preserve existing IDs, references and
    author text. Never run a textual substitution on a user's document.
 5. New exports MUST use the canonical spellings. If covered bytes change,
    regenerate their integrity metadata and obtain new signatures before
@@ -29,7 +30,9 @@ A suffix alone does not establish the content type.
 Run `mdz convert old.mdx -o paper.mdz` to make a separate copy. The CLI
 refuses to overwrite the destination. Conversion preserves document text
 and IDs. When changing a protected manifest, reissue it from the original
-authoring tool and sign the new revision.
+authoring tool and sign the new revision. The desktop editor prompts for a
+new path for unsigned legacy archives. Use the CLI to convert older
+annotation fields before editing.
 
 ## Updating applications
 

@@ -89,3 +89,67 @@ test('conversion refuses detached signatures without producing a new archive', (
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('conversion renames only annotation fields and preserves canonical bytes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mdz-annotations-'));
+    try {
+        const input = join(dir, 'old.mdx');
+        const output = join(dir, 'copy.mdz');
+        const again = join(dir, 'again.mdz');
+        const path = 'annotations/annotations.json';
+        const zip = new AdmZip();
+        const opaque = {
+            id: 'urn:mdx:annotation:original',
+            body: { value: 'mdx:status and mdx:replies', 'mdx:status': 'literal' },
+            'mdx:custom': true
+        };
+        const replies = [{ id: 'urn:mdx:reply:1', body: { value: 'mdx:replies' } }];
+        zip.addFile('manifest.json', Buffer.from('{"mdx_version":"1.1.0"}'));
+        zip.addFile(path, Buffer.from(JSON.stringify({
+            schema_version: '1.0.0',
+            annotations: [
+                { ...opaque, 'mdx:status': 'open', 'mdx:replies': replies },
+                { 'mdz:status': 'closed', 'mdx:replies': [] }
+            ]
+        })));
+        zip.writeZip(input);
+        const before = readFileSync(input);
+        const converted = cli('convert', input, '-o', output);
+        assert.equal(converted.status, 0, converted.stderr);
+        assert.deepEqual(readFileSync(input), before);
+        const bytes = new AdmZip(output).readAsText(path);
+        assert.deepEqual(JSON.parse(bytes), {
+            schema_version: '1.0.0',
+            annotations: [
+                { ...opaque, 'mdz:status': 'open', 'mdz:replies': replies },
+                { 'mdz:status': 'closed', 'mdz:replies': [] }
+            ]
+        });
+        assert.equal(cli('convert', output, '-o', again).status, 0);
+        assert.equal(new AdmZip(again).readAsText(path), bytes);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('ambiguous annotation keys abort conversion before output is written', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mdz-ambiguous-'));
+    try {
+        const input = join(dir, 'old.mdx');
+        const output = join(dir, 'copy.mdz');
+        for (const field of ['status', 'replies']) {
+            const zip = new AdmZip();
+            zip.addFile('manifest.json', Buffer.from('{"mdx_version":"1.1.0"}'));
+            zip.addFile('annotations/annotations.json', Buffer.from(JSON.stringify({
+                annotations: [{}, { [`mdx:${field}`]: null, [`mdz:${field}`]: null }]
+            })));
+            zip.writeZip(input);
+            const result = cli('convert', input, '-o', output);
+            assert.equal(result.status, 1);
+            assert.match(result.stderr, /Ambiguous annotations\[1\]/);
+            assert.equal(existsSync(output), false);
+        }
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

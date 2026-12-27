@@ -18,7 +18,7 @@ import { unzipSync, zipSync } from "fflate";
  */
 export interface FsLike {
   readFile(path: string): Promise<Uint8Array>;
-  writeFile(path: string, bytes: Uint8Array): Promise<void>;
+  writeFile(path: string, bytes: Uint8Array, exclusive?: boolean): Promise<void>;
   exists(path: string): Promise<boolean>;
 }
 
@@ -93,6 +93,42 @@ export async function openArchive(path: string, fs: FsLike, videos?: DeferredVid
   };
 }
 
+export function isLegacyArchive(archive: Pick<OpenedArchive, "path" | "manifest">): boolean {
+  return /\.mdx$/i.test(archive.path) || "mdx_version" in archive.manifest;
+}
+
+function assertCanonicalAnnotations(entries?: ReadonlyMap<string, Uint8Array>): void {
+  const raw = entries?.get("annotations/annotations.json");
+  if (!raw) return;
+  let data;
+  try {
+    data = JSON.parse(dec.decode(raw));
+  } catch {
+    throw new ArchiveSaveError("Cannot check annotations/annotations.json. Repair the invalid JSON before saving.");
+  }
+  if (Array.isArray(data?.annotations) && data.annotations.some((item: unknown) =>
+    item && typeof item === "object" && ("mdx:status" in item || "mdx:replies" in item))) {
+    throw new ArchiveSaveError("Legacy annotation fields require conversion. Use mdz convert <input> -o <new.mdz>.");
+  }
+}
+
+export function assertEditable(archive: OpenedArchive): void {
+  if (isLegacyArchive(archive)) {
+    throw new ArchiveSaveError("Legacy archives are read-only. Save a new .mdz copy first.");
+  }
+  assertCanonicalAnnotations(archive.entries);
+}
+
+function protectedSource(manifest: Record<string, unknown>, entries?: ReadonlyMap<string, Uint8Array>): boolean {
+  const security = manifest.security as {
+    signature?: unknown;
+    signatures?: unknown[];
+    integrity?: { manifest_checksum?: unknown };
+  } | undefined;
+  return Boolean(security?.signature || security?.signatures?.length ||
+    security?.integrity?.manifest_checksum || entries?.has("security/signatures.json"));
+}
+
 /**
  * Save a new MDZ archive to `path` from a manifest + content + asset
  * payload. Spec §10.2 mandates `manifest.json` is the FIRST entry in
@@ -103,7 +139,29 @@ export async function saveArchive(
   path: string,
   payload: SavePayload,
   fs: FsLike,
+  previous?: OpenedArchive,
 ): Promise<void> {
+  if (/\.mdx$/i.test(path)) throw new ArchiveSaveError("Legacy paths are read-only. Choose a new .mdz filename.");
+  if ("mdx_version" in payload.manifest && "mdz_version" in payload.manifest) {
+    throw new ArchiveSaveError("Manifest contains conflicting version fields.");
+  }
+  // The renderer may already have normalized its copy. Inspect the actual
+  // source and the destination before serializing any replacement.
+  const destination = previous?.path === path ? previous :
+    await fs.exists(path) ? await openArchive(path, fs, new DeferredVideos()) : undefined;
+  if (destination) assertEditable(destination);
+  const converting = (previous && isLegacyArchive(previous)) || "mdx_version" in payload.manifest;
+  if (converting) {
+    if (destination || !/\.mdz$/i.test(path)) throw new ArchiveSaveError("Choose a new .mdz filename.");
+    if ((previous && protectedSource(previous.manifest, previous.entries)) ||
+        protectedSource(payload.manifest, payload.assets)) {
+      throw new ArchiveSaveError("Conversion could invalidate a signature or manifest checksum. Reissue the document in its authoring tool.");
+    }
+  }
+  if (previous && previous !== destination) assertCanonicalAnnotations(previous.entries);
+  if (payload.assets?.get("annotations/annotations.json") !== previous?.entries.get("annotations/annotations.json")) {
+    assertCanonicalAnnotations(payload.assets);
+  }
   const entryPoint = readManifestEntryPoint(payload.manifest);
   const out: Record<string, Uint8Array> = {};
   // manifest.json first — spec §10.2 normative ordering.
@@ -123,7 +181,7 @@ export async function saveArchive(
     out[assetPath] = bytes;
   }
   const zipped = zipSync(out);
-  await fs.writeFile(path, zipped);
+  await fs.writeFile(path, zipped, converting);
 }
 
 function readManifestEntryPoint(manifest: Record<string, unknown>): string {
@@ -164,7 +222,8 @@ export class MemoryFs implements FsLike {
     return b;
   }
 
-  async writeFile(path: string, bytes: Uint8Array): Promise<void> {
+  async writeFile(path: string, bytes: Uint8Array, exclusive?: boolean): Promise<void> {
+    if (exclusive && this.#files.has(path)) throw new ArchiveSaveError("Choose a new .mdz filename.");
     this.#files.set(path, bytes);
   }
 

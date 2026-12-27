@@ -55,7 +55,7 @@ export interface EditorPaneOptions {
    * caller can run `querySelectorAll` etc. without the editor
    * pane needing to know what the hook does.
    */
-  onPreviewRendered?: (previewHost: HTMLElement) => void;
+  onPreviewRendered?: (previewHost: HTMLElement, source: string) => void;
 }
 
 export interface EditorPane {
@@ -120,7 +120,7 @@ export async function createEditorPane(
         deferMedia: Boolean(opts.resolveMedia),
       });
       if (opts.resolveMedia) releaseMedia = observeMedia(hosts.previewHost, opts.resolveMedia);
-      opts.onPreviewRendered?.(hosts.previewHost);
+      opts.onPreviewRendered?.(hosts.previewHost, source);
     } catch (e) {
       hosts.previewHost.textContent = `Preview error: ${(e as Error).message}`;
     }

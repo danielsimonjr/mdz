@@ -1,28 +1,16 @@
-/**
- * Phase 2.3a.7 baseline: open the deterministic fixture archive,
- * mutate the manifest title via the contextBridge surface, save to a
- * fresh path, reopen, assert the mutation persisted.
- *
- * The fixture is built by `e2e/fixtures/build-fixtures.mjs` and
- * checked in as `sample.mdz` so the test doesn't depend on the
- * builder running first. CI's verification job greps build-fixtures
- * for the inlined PNG hash to catch divergence; see
- * `editor-desktop/e2e/fixtures/build-fixtures.mjs` for the
- * self-check assertion.
- */
+/** Exercise both the IPC boundary and the legacy Save As flow. */
 
-import { join } from "node:path";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promises as fsp } from "node:fs";
-import { tmpdir } from "node:os";
-import { test, expect } from "./fixtures/electron-app.js";
+import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
+import { test, expect, openSample } from "./fixtures/electron-app.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 test.describe("open/save round-trip", () => {
-  test("opens fixture archive and persists a manifest mutation", async ({ page }) => {
+  test("opens fixture archive and persists a manifest mutation", async ({ page }, info) => {
     const fixture = join(__dirname, "fixtures", "sample.mdz");
 
     // Step 1 — read fixture bytes via the contextBridge openFromPath.
@@ -37,10 +25,7 @@ test.describe("open/save round-trip", () => {
     });
 
     // Step 2 — pick a fresh temp path and save with a mutated title.
-    const outPath = join(
-      await fsp.mkdtemp(join(tmpdir(), "mdz-e2e-")),
-      "out.mdz",
-    );
+    const outPath = info.outputPath("out.mdz");
     const saveResult = await page.evaluate(
       async ({ source, target }) => {
         const api = (window as unknown as {
@@ -82,7 +67,33 @@ test.describe("open/save round-trip", () => {
       ok: true,
       archive: { manifest: { document: { title: "Mutated by e2e" } } },
     });
-
-    await fsp.rm(outPath, { force: true });
   });
+});
+
+test("Save As converts an older archive to MDZ and preserves its original bytes", async ({ app, page }, info) => {
+  const input = info.outputPath("earlier.mdx");
+  const output = info.outputPath("converted.mdz");
+  const entries = unzipSync(await fsp.readFile(join(__dirname, "fixtures", "sample.mdz")));
+  const { mdz_version, ...manifest } = JSON.parse(strFromU8(entries["manifest.json"]));
+  entries["manifest.json"] = strToU8(JSON.stringify({ ...manifest, mdx_version: mdz_version }));
+  const original = zipSync(entries);
+  await fsp.writeFile(input, original);
+  await openSample(app, page, input);
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
+  }, output);
+  await page.locator(".cm-content").focus();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.insertText("New revision");
+  await page.locator("#save-btn").click();
+  await expect(page.locator("#path")).toHaveText(output);
+  expect(await fsp.readFile(input)).toEqual(Buffer.from(original));
+  const saved = unzipSync(await fsp.readFile(output));
+  const converted = JSON.parse(strFromU8(saved["manifest.json"]));
+  expect(converted.mdz_version).toBe(mdz_version);
+  expect(converted).not.toHaveProperty("mdx_version");
+  expect(strFromU8(saved["document.md"])).toContain("New revision");
+  for (const path of ["document.fr.md", "assets/images/example.png", "history/snapshots/index.json"]) {
+    expect(saved[path]).toEqual(entries[path]);
+  }
 });

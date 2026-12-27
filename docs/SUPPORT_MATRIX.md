@@ -163,12 +163,16 @@ count that justifies the ~150 MB Playwright install on every push.
 
 | Capability | ED |
 |---|---|
-| Playwright + `_electron` scaffold (`editor-desktop/playwright.config.ts` + `e2e/fixtures/electron-app.ts`) | ✅ |
-| Smoke spec (window mount + 10-method contextBridge surface) | ✅ |
-| Deterministic fixture archive (`e2e/fixtures/sample.mdz` + `build-fixtures.mjs`) | ✅ Phase 2.3a.7.1 |
-| Open / save round-trip via IPC | ✅ |
-| Picker / compare / cell-runner stubs | 🟡 `.skip` (need `data-test-id` selectors, Phase 2.3a.7.2) |
-| CI integration | ❌ scaffold-only (Electron + Playwright are optional deps) |
+| Built Electron window and sandboxed preload bridge | ✅ |
+| Deterministic archive fixture and IPC open, save and reopen | ✅ |
+| Directive insertion, form validation and cursor placement | ✅ 11 picker scenarios |
+| Snapshot reconstruction and synchronized English/French scrolling | ✅ |
+| Python cell execution and CDN failure handling | ✅ Local Pyodide 0.26.4 and simulated network failure |
+| CI integration | ✅ Linux build and Electron tests under Xvfb |
+
+See the [desktop test instructions](../editor-desktop/README.md#desktop-end-to-end-tests-on-linux)
+for Linux and Xvfb. This coverage applies to the built editor on Linux.
+Windows and macOS installer builds do not establish UI test coverage.
 
 ## Profiles (spec §7)
 

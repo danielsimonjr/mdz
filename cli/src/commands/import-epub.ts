@@ -15,7 +15,7 @@
  *                                     → manifest.document.{title,authors,language,id,modified}
  *   <dc:rights> / <dc:license>        → manifest.document.license
  *   <dc:subject>                      → manifest.document.keywords
- *   Spine in reading order            → concatenated into document.md (split by --- separators)
+ *   Spine in reading order            → concatenated into document.md (chapter-break comments)
  *   XHTML body                        → Markdown via turndown (CommonMark + tables/strikethrough)
  *   Images in manifest                → copied to assets/images/, paths rewritten in markdown
  *   EPUB Accessibility metadata       → manifest.document.accessibility (best effort)
@@ -159,13 +159,8 @@ async function importEpub(inputPath, options) {
             });
         }
 
-        // Spine separator: HTML comment rather than `---` HR. The HR
-        // round-trips back through `mdz export-epub` as a literal
-        // `<hr/>` in every chapter, which accumulates on each cycle;
-        // an HTML comment is silently dropped by `marked` on re-export
-        // so the cycle is stable. A future `mdz export-epub` may honor
-        // the comment as a real spine boundary to preserve per-chapter
-        // file structure.
+        // The exporter restores these comments as spine boundaries.
+        // A horizontal rule would be indistinguishable from author content.
         let combinedMarkdown = markdownParts.join('\n\n<!-- mdz:chapter-break -->\n\n');
         for (const img of imageManifest) {
             const baseName = path.posix.basename(img.path);
@@ -207,7 +202,7 @@ async function importEpub(inputPath, options) {
 
         console.log();
         console.log(chalk.bold('Fidelity notes:'));
-        console.log(`  - Spine: ${parsed.spine.length} chapter(s) joined with --- separators`);
+        console.log(`  - Spine: ${markdownParts.length} chapter(s) joined with chapter-break comments`);
         console.log(`  - Images copied: ${imageManifest.length}`);
         if (parsed.metadata.epubVersion && parsed.metadata.epubVersion.startsWith('2.')) {
             console.log(
