@@ -79,9 +79,9 @@ export class ArchiveLoadError extends Error {
  * @param opts.preferredLocales BCP 47 tags in preference order; the viewer
  *        resolves the first matching locale, else falls back per manifest.
  * @param opts.cache Optional override for the IndexedDB-backed cache
- *        (Phase 2.1 perf win — second-load skips fetch + inflate).
+ *        (Phase 2.1 perf win — second load skips fetch).
  *        When `source` is a URL, the loader checks the cache first;
- *        on a miss it fetches and stores. Pass `null` to opt out of
+ *        on a miss it stores only successfully loaded archives. Pass `null` to opt out of
  *        caching entirely.
  */
 export async function loadArchive(
@@ -97,23 +97,9 @@ export async function loadArchive(
   // doesn't happen in practice.
   const cache: ArchiveCache | null =
     opts.cache === undefined ? defaultArchiveCache() : opts.cache;
-  let bytes: Uint8Array;
-  let cacheKey: string | null = null;
-  if (typeof source === "string" && cache) {
-    cacheKey = source;
-    const cached = await cache.get(cacheKey);
-    if (cached) {
-      bytes = cached;
-    } else {
-      bytes = await toBytes(source);
-      // Fire-and-forget: caching is a perf optimization. Failures
-      // (IDB quota, no IDB at all) are silently swallowed by the
-      // cache impl itself.
-      void cache.put(cacheKey, bytes);
-    }
-  } else {
-    bytes = await toBytes(source);
-  }
+  const cacheKey = typeof source === "string" ? source : null;
+  const cached = cacheKey !== null && cache ? await cache.get(cacheKey) : null;
+  const bytes = cached ?? await toBytes(source);
   const entries = inflateZip(bytes);
 
   const manifestBytes = entries.get("manifest.json");
@@ -134,6 +120,12 @@ export async function loadArchive(
   // spec/directives/references-csl.md "visible miss" rule.
   const referencesBytes = entries.get("references.json");
   const references = referencesBytes ? parseReferences(referencesBytes) : {};
+
+  // A successful HTTP response can still contain an invalid archive.
+  // Only cache new downloads after parsing so a retry can fetch a corrected file.
+  if (cache && cacheKey !== null && cached === null) {
+    void cache.put(cacheKey, bytes);
+  }
 
   return { manifest, entries, content, activeLocale, localeTags, references };
 }
