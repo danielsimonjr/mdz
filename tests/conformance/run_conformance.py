@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -38,7 +39,16 @@ def _run_positive(md_path: Path) -> tuple[bool, str]:
     expected_path = md_path.with_suffix(".expected.json")
     if not expected_path.exists():
         return False, f"missing {expected_path.name}"
-    text = md_path.read_text(encoding="utf-8")
+    text = md_path.read_bytes().decode("utf-8")
+    # Universal newline translation would mask a normalized fixture.
+    endings = {
+        "crlf-line-endings.md": ["\r\n"] * 3,
+        "mixed-line-endings.md": ["\n", "\n", "\r\n", "\n"],
+    }
+    if md_path.name in endings:
+        actual_endings = re.findall(r"\r\n|\r|\n", text)
+        if actual_endings != endings[md_path.name]:
+            return False, f"unexpected line endings {actual_endings!r}"
     expected = json.loads(expected_path.read_text(encoding="utf-8"))
     try:
         actual = parse(text)
@@ -59,7 +69,7 @@ def _run_negative(md_path: Path) -> tuple[bool, str]:
     err_path = md_path.with_suffix(".expected-error.json")
     if not err_path.exists():
         return False, f"missing {err_path.name}"
-    text = md_path.read_text(encoding="utf-8")
+    text = md_path.read_bytes().decode("utf-8")
     expected = json.loads(err_path.read_text(encoding="utf-8"))
     needle = expected.get("error_contains", "")
     expected_line = expected.get("line")
@@ -92,7 +102,7 @@ def _run_roundtrip(md_path: Path) -> tuple[bool, str]:
     ok, msg = _run_positive(md_path)
     if not ok:
         return ok, msg
-    text = md_path.read_text(encoding="utf-8")
+    text = md_path.read_bytes().decode("utf-8")
     try:
         ast1 = parse(text)
     except ParseError as e:

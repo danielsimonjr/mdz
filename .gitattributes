@@ -43,3 +43,7 @@
 # review tools collapse them.
 package-lock.json   text eol=lf linguist-generated=true
 Cargo.lock          text eol=lf linguist-generated=true
+
+# Conformance inputs exercise the parser's handling of exact newline bytes.
+tests/conformance/edge/crlf-line-endings.md -text !eol whitespace=cr-at-eol
+tests/conformance/edge/mixed-line-endings.md -text !eol whitespace=cr-at-eol
