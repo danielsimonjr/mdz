@@ -128,6 +128,13 @@ Contact: {{author}}
     }
 };
 
+// Substitute once so dollar sequences and template tokens in user input stay literal.
+export function renderTemplate(template: string, values: Record<string, string>): string {
+    return template.replace(/\{\{(\w+)\}\}/g, (token, key) =>
+        Object.hasOwn(values, key) ? values[key] : token
+    );
+}
+
 async function createCommand(name, options) {
     console.log(chalk.cyan('\n╔═══════════════════════════════════════════════════════════╗'));
     console.log(chalk.cyan('║') + '  ' + chalk.bold.white('Create New MDZ Document') + '                                 ' + chalk.cyan('║'));
@@ -270,12 +277,13 @@ async function createCommand(name, options) {
         }
 
         // Generate content from template
-        let content = templates[answers.template].content;
-        content = content.replace(/\{\{title\}\}/g, answers.title);
-        content = content.replace(/\{\{description\}\}/g, answers.description || 'Add description here');
-        content = content.replace(/\{\{author\}\}/g, answers.author);
-        content = content.replace(/\{\{date\}\}/g, new Date().toLocaleDateString());
-        content = content.replace(/\{\{version\}\}/g, '1.0.0');
+        const content = renderTemplate(templates[answers.template].content, {
+            title: answers.title,
+            description: answers.description || 'Add description here',
+            author: answers.author,
+            date: new Date().toLocaleDateString(),
+            version: manifest.document.version
+        });
 
         // Add files to zip
         zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2)));
