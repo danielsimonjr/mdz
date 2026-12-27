@@ -1,3 +1,3 @@
-# Heading
-
-Paragraph.
+# Heading
+
+Paragraph.

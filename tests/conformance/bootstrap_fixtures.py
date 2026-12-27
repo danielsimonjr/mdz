@@ -249,7 +249,7 @@ def _write_positive(category: str, name: str, text: str, *, force: bool) -> None
     expected_path = dir_ / (Path(name).stem + ".expected.json")
     _refuse_overwrite(md_path, force)
     _refuse_overwrite(expected_path, force)
-    md_path.write_text(text, encoding="utf-8")
+    md_path.write_bytes(text.encode("utf-8"))
     ast = parse(text)
     expected_path.write_text(
         json.dumps(ast, indent=2, ensure_ascii=False),
@@ -264,7 +264,7 @@ def _write_negative(name: str, text: str, needle: str, line: int, *, force: bool
     err_path = dir_ / (Path(name).stem + ".expected-error.json")
     _refuse_overwrite(md_path, force)
     _refuse_overwrite(err_path, force)
-    md_path.write_text(text, encoding="utf-8")
+    md_path.write_bytes(text.encode("utf-8"))
     # Verify the parser actually raises with the expected error
     try:
         parse(text)
