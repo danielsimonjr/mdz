@@ -30,6 +30,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const crypto = require('node:crypto');
 // adm-zip lives at the workspace root (Phase 4.6.9 hoist) so this
@@ -38,13 +39,15 @@ const crypto = require('node:crypto');
 const AdmZip = require('adm-zip');
 
 const ROOT = __dirname;
+const VIEWER = path.resolve(ROOT, '../packages/mdz-viewer');
 const PACKAGED_DIRS = ['background', 'content', 'popup', 'viewer', 'icons'];
 const PACKAGED_FILES = ['manifest.json'];
 const EXCLUDE_DIRS = new Set(['test', '__pycache__', 'node_modules']);
 const EXCLUDE_FILES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
 
 /** Pinned epoch the spec uses (1980-01-01 — earliest legal ZIP date). */
-const PINNED_DATE = new Date(Date.UTC(1980, 0, 1, 0, 0, 0));
+// adm-zip uses local calendar fields when encoding DOS timestamps.
+const PINNED_DATE = new Date(1980, 0, 1);
 
 function listFilesRecursive(dir, prefix = '') {
   const out = [];
@@ -66,7 +69,15 @@ function buildExtensionZip(outputPath) {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf-8'));
   const version = manifest.version || '0.0.0';
 
-  const entries = [];
+  // Rebuild from source even if a stale local dist/ exists. Never publish
+  // an extension that depends on code outside the packaged ZIP.
+  execFileSync(process.execPath, [path.join(VIEWER, 'bundle.mjs')], {
+    cwd: VIEWER, stdio: 'inherit',
+  });
+  const entries = [{
+    abs: path.join(VIEWER, 'dist/viewer.js'),
+    archivePath: 'vendor/mdz-viewer.js',
+  }];
   for (const file of PACKAGED_FILES) {
     entries.push({ abs: path.join(ROOT, file), archivePath: file });
   }

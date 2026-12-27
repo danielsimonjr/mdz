@@ -1,20 +1,9 @@
-# Browser-extension icons — placeholder set
+# MDZ extension icons
 
-The PNGs in this directory are **1×1 transparent placeholders**. They
-satisfy the manifest.json reference + the CI test that asserts every
-referenced file exists, but they are NOT production icon artwork.
+The toolbar, extension manager and store listing use the 16, 48 and 128
+pixel PNGs respectively. The [shared vector](../../tools/icons/mdz.svg)
+has no external fonts or other runtime dependencies.
 
-**Before submitting to AMO / Chrome Web Store:** replace each file
-with a real icon at the correct dimensions:
-
-| File | Size | Used in |
-|------|------|---------|
-| `icon-16.png` | 16×16 | Browser toolbar (small) |
-| `icon-48.png` | 48×48 | Extension management page |
-| `icon-128.png` | 128×128 | Store listing + install dialog |
-
-**Source files:** when real icons are designed, commit the source
-SVG + the export pipeline alongside, so reproducible builds (Firefox
-AMO requirement) can re-derive the PNGs from source.
-
-Tracked as Phase 2.5 follow-up in ROADMAP.
+After installing the workspace with the optional Sharp package, run
+`node tools/icons/build.mjs` from the repository root to regenerate
+the extension and editor icons. The ZIP build uses the checked-in PNGs.

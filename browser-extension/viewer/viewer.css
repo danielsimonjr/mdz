@@ -24,13 +24,6 @@ body {
   color: #666;
   background: #fff;
 }
-#fallback-msg code {
-  background: #f0f0f0;
-  padding: 0.1em 0.3em;
-  border-radius: 2px;
-  font-family: ui-monospace, monospace;
-}
-
 mdz-viewer {
   display: block;
 }

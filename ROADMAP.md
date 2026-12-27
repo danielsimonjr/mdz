@@ -60,7 +60,7 @@ assumes the new name is in place so we don't have to re-brand docs/URLs/tests tw
 - [x] Reference modules and imports use `mdz_format.ts` and `mdz_format.py`, with MDZ class names.
 - [ ] npm package name reservation (if published): `@mdz-format/core`, `@mdz-format/viewer` — external action, not verified
 - [ ] Domain: move spec to `mdz-format.org` (keep old domain redirecting) — external action
-- [x] Spec title: "Markdown Zipped Container" → "Markdown Zipped Container" — v2.0 spec already renamed; v1.0 + v1.1 historical specs renamed 2026-04-25 with archival-banner pointers to v2.0.
+- [x] The v1.0, v1.1 and v2.0 specifications use Markdown Zipped Container. Historical editions point readers to the current draft.
 - [x] Update `CLAUDE.md`, `README.md`, `CHANGELOG.md`, all agent-facing docs — README leads with "MDZ Format / Markdown Zipped Container"; STATUS banner at README:11; CLAUDE.md Phase 4.6 tree current; CHANGELOG v2.0 block wrapped
 - [x] Canonical writers emit MDZ. Readers follow `spec/compatibility.md` for older archives.
 
@@ -271,12 +271,12 @@ maintainer, double it.
 | Sub-phase | State | What landed | What's pending |
 |-----------|-------|-------------|----------------|
 | 2.1 viewer | **partial** | sanitizer + directives (cross-refs / citations / bibliography / `::cell` / `::output` / `::include`, 50 tests with i18n labels), CSL-JSON references, KaTeX math, IndexedDB cache, **delta-snapshots-v1 reader** (24 tests), `tsconfig.build.json` for single-file ESM emit. Archive caching follows successful parsing. | human accessibility review, npm release and demo hosting |
-| 2.2 hosted | **code-ready, not deployed** | full Cloudflare Worker (35 tests) + `wrangler.toml [assets]` block pointing at `../mdz-viewer/dist` + `VIEWER_ASSETS` binding so `/viewer.js` serves the real bundle | `wrangler deploy` to `view.mdz-format.org` (external action), per-archive cover-image extraction |
-| 2.3a editor MVP | **feature-complete + e2e scaffold + open/save round-trip e2e** | 2.3a.1–6 all shipped: shell, source pane, asset sidebar, .ipynb import, picker pack, `electron-builder.yml` + 3-platform CI matrix + auto-update feed. Pipeline produces unsigned installers today and auto-signs when cert secrets arrive in CI. 2.3a.7 Playwright scaffold landed (`editor-desktop/e2e/` with electron-launch fixture + smoke baseline). 2.3a.7.1 deterministic fixture archive `sample.mdz` (3.5 KB, byte-identical across rebuilds, manifest + 2 locales + 2-snapshot chain + 1 image asset with verified content_hash) checked in alongside `build-fixtures.mjs` builder; `e2e/open-save-roundtrip.spec.ts` unskipped and exercises the full openFromPath → mutate → saveToPath → reopen path through the contextBridge. | Cert/notarization secrets (external accounts), real icon artwork, fixture-driven unskips for picker / compare / cell-runner stubs (need `data-test-id` selectors first) |
+| 2.2 hosted | **Tested locally** | The Worker serves the standalone `/viewer.js` bundle through `ASSETS`. File, URL and embedded views work with Trusted Types. Operators can configure public cover images. | Deployment and DNS |
+| 2.3a editor MVP | **Desktop alpha with Electron end-to-end coverage** | Source editor, asset sidebar, notebook import, picker pack, installer builds and updater. Playwright exercises the built editor on Linux with a deterministic archive fixture. | Certificate and notarization secrets (external accounts) and native platform review |
 | 2.3b editor Pro | **implemented in the alpha** | 2.3b.1 Pyodide (kernel layer + UI + CSP + `kernels.python.runtime` save + per-cell Run buttons) / 2.3b.2 a11y checker / 2.3b.3 block-diff algorithm + Compare-versions modal / 2.3b.4 annotation data layer + sidebar UI / 2.3b.4.3 reply-creation flow (IPC `annotations:save` + `--role=public\|editor` flag + Reply button) / 2.3b.5 locale data layer + read-write Compare-locales modal + Add-locale command / 2.3b.6 variant planner + sharp encoder + Generate-variants IPC + UI / 2.3b.7.1–5 non-core picker pack. Signed editorial decisions, optional signed replies and deferred video extraction. | Selection-specific comments and native platform review |
-| 2.4 EPUB bridge | **shipped** | `mdz export-epub` (yazl-based, deterministic, EPUB OCF §4.3-correct) + `mdz import-epub` (15 tests); fidelity matrix doc; round-trip CI gate; symmetric `::fig`/`::eq`/`::tab` directive round-trip | Per-chapter spine preservation |
+| 2.4 EPUB bridge | **shipped** | `mdz export-epub` (yazl-based, deterministic, EPUB OCF §4.3-correct) + `mdz import-epub` (15 tests); fidelity matrix doc; round-trip CI gate; symmetric `::fig`/`::eq`/`::tab` directive round-trip | Original filenames, IDs and nested EPUB navigation remain lossy |
 | toolchain | **TypeScript 7 on Bun** | Workspace pinned to `bun@1.4.2` + `typescript ^7.0.2`. `cli/` converted from CommonJS JavaScript to ESM TypeScript (ESM command modules and Bun test suites); `@yao-pkg/pkg` dropped for `bun build --compile`. Workspace typecheck fan-out covers 5 packages (was 3). | Tighten `cli` typing: class fields are `any` and `strict` is off, pending generated types from `spec/manifest-v2.schema.json` |
-| 2.5 browser ext | **code-ready, hardened, deterministic build** | MV3 manifest, scripts, 16 tests (13 manifest + 3 build-determinism), reproducible Node bundler at `browser-extension/build.js`, CI 2x-build SHA-256 diff, placeholder icons | Real icon artwork, AMO / Chrome / Edge / Brave submissions, browser-driven smoke tests |
+| 2.5 browser ext | **Packaged** | The reproducible MV3 ZIP includes the offline viewer and sized icons. CI exercises the viewer in Chromium. | Store review and publication |
 
 ### 2.1 `<mdz-viewer>` web component — *the* highest-impact deliverable
 
@@ -351,8 +351,8 @@ Deliverables:
       pages. `og:url` uses a sanitized canonical URL that drops
       refused-input query params (won't echo `javascript:` payloads
       into search-engine indexes / social preview snapshots).
-      Per-archive cover-image extraction (preview-time fetch + parse
-      manifest) is a Phase 2.2 follow-up.
+      Operators can map archive URLs to trusted HTTPS images using
+      `COVER_IMAGES`. The Worker never retrieves user-supplied archives.
 
 Goal: anyone can put `.mdz` in GitHub and share a rendering link. Removes the
 "no users because no viewer" chicken-and-egg.
@@ -387,20 +387,10 @@ end-to-end and export it to a journal as JATS-XML.
       `src/main/archive-io.ts` (open / save / round-trip via
       injectable `FsLike`). Lets the open/save contract be unit-
       tested without spawning Electron.
-- [x] Renderer HTML carries a strict CSP
-      (`default-src 'self'; script-src 'self'`; no remote scripts).
-- [x] CI: `validate-editor-desktop` job type-checks the testable
-      core + runs the 11 archive-io vitest cases. Electron's platform
-      binaries are in `optionalDependencies` and skipped in CI for
-      speed (Phase 2.3a.6 wires a separate release-build job that
-      DOES install them).
-
-  **Acceptance:** met. `npm run test` passes (11/11), `npx tsc
-  --noEmit -p tsconfig.test.json` is clean, `editor-desktop/README.md`
-  documents the install + dev + build flow. The full integration
-  acceptance ("`npm run dev` opens an Electron window…") requires
-  `npm install --include=optional` plus a real run; tracked as
-  Phase 2.3a.6 Playwright integration coverage.
+- [x] The renderer permits the pinned Pyodide loader from jsDelivr for
+      explicit Python runs. The preload runs under Electron's sandbox.
+- [x] The `validate-editor-desktop` CI job type-checks, builds and runs
+      unit tests and the Electron suite under a Linux virtual display.
 
 #### 2.3a.2 Source editor + live preview — **shipped**
 
@@ -548,8 +538,8 @@ second).
   requires hardware token + ~$300/year cert. Add the secrets in
   GitHub Actions and the next tagged release auto-signs. Until
   then: unsigned installers ship, with the SmartScreen / Gatekeeper
-  warning documented in the README. Icon artwork is a 1×1 placeholder
-  PNG / ICO; `build-resources/README.md` flags the swap-out.
+  warning documented in the README. The shared vector and icon generator
+  live under `tools/icons`.
   **Acceptance:** a tagged release produces three signed installers
   in GitHub Releases that auto-update each other on subsequent
   tags.
@@ -717,8 +707,8 @@ is independent — sequence by user demand, not by checklist order.
       a Phase 2.3b.3 cross-reference that hadn't been rolled up).
       `cli/src/commands/snapshot.ts` + `cli/src/lib/snapshots.ts`.
 
-  **Depends on:** 2.3a.2. Algorithm + read side shipped 2026-04-24;
-  UI surface and writer CLI deferred.
+  The editor compares a draft with any reconstructed snapshot. The CLI
+  writes new snapshots.
 
 #### 2.3b.4 Peer-review annotation layer
 
@@ -769,15 +759,11 @@ is independent — sequence by user demand, not by checklist order.
       on every root annotation; clicks delegate from `index.ts`,
       prompt for body text, call createAnnotation, persist via IPC,
       refresh panel. Reply chains stay flat (replies don't get their
-      own Reply button). 9 new vitest cases (28 total in
-      `annotations.test.ts` + 2 added to `annotations-render.test.ts`,
-      394/394 editor-desktop suite). Comment / accept / reject
-      creation flows are deferred — they need text-selection UX
-      (target-quote selectors) that's a 2.3b.4.4 follow-up.
+      own Reply button). The editor can also sign manuscript-level decisions.
 - [x] **`--role=public|editor` flag** — done 2026-04-25
       (Phase 2.3b.4.3). Main process parses `--role=<v>` from
       `process.argv` (`parseLaunchRole` in
-      `editor-desktop/src/main/main.ts`), defaults to `editor`.
+      `editor-desktop/src/main/main.ts`), defaults to `public`.
       `editorApi.getRole()` exposes it to the renderer; index.ts
       caches it once and passes through `filterAnnotationsForRole`
       before every panel refresh. Per spec: public viewers do not
@@ -875,7 +861,7 @@ is independent — sequence by user demand, not by checklist order.
       entries sorted alphabetically by path for stable
       content-hashing.
 - [x] **IPC wiring** — `variants:encode` channel
-      (`preload.ts` → `main.ts` ipcMain handler → `encodeVariants`).
+      (`preload.cts` → `main.ts` ipcMain handler → `encodeVariants`).
       Renderer hands `{sources: [path, bytes][], plan: PlanEntry[]}`;
       main returns the encoded payloads. Sharp-not-installed surfaces
       cleanly through to the renderer's status text rather than
@@ -963,21 +949,11 @@ Replace the Chrome-only extension with a universal one.
       MV3 with `browser_specific_settings.gecko` for Firefox compat.
       Code ships at `browser-extension/{background,content,popup,viewer}/`.
       Service-worker background, content-script link detector, popup, viewer.
-- [x] Intercepts via `declarativeNetRequest` + content-script link
-      detection (covers both correct-MIME and `octet-stream` cases).
-      The `<mdz-viewer>` web component integration is the next milestone
-      (currently the extension's viewer page uses inline rendering).
-- [ ] Published to all 4 addon stores — pending real icon artwork
-      (currently 1×1 transparent PNG placeholders per
-      `browser-extension/icons/README.md`) + bundled `<mdz-viewer>`.
-- [x] Firefox reproducible-build instructions at
-      `browser-extension/REPRODUCIBLE_BUILD.md`. CI runs `node --test
-      browser-extension/test/manifest.test.js` (13 cases: MV3
-      structure, permissions hygiene, CSP correctness, every
-      referenced file exists, all .js passes `node --check`,
-      popup.html refs resolve) + verifies the doc stays in sync.
-      Full reproducible-build CI (zip + sha256 verification) lands
-      when the bundler is wired in.
+- [x] Navigation redirects and content-script detection open the bundled
+      `<mdz-viewer>`. The ZIP includes 16, 48 and 128 pixel icons.
+- [x] Reproducible build instructions in `browser-extension/REPRODUCIBLE_BUILD.md`.
+      CI compares independent builds and tests the extracted extension in Chromium.
+- [ ] Submit to the four addon stores after platform review.
 
 ---
 
@@ -1225,18 +1201,10 @@ normal completion flow.
       cell consumes. Validates against the
       `scientific-paper-v1` profile. Plus a top-level README
       explaining how to bundle into a `.mdz` and validate.
-- [x] **Viewer-hosted bundled-viewer wiring** — done 2026-04-25.
-      Three pieces:
-      `packages/mdz-viewer/tsconfig.build.json` defines the build
-      target (declarations + sourcemaps emitted to `dist/`); the
-      existing `npm run build` script picks it up. The worker.ts
-      stub comment is replaced with the canonical reference (no
-      more TODO). `wrangler.toml` gained an `[assets]` block
-      pointing at `../mdz-viewer/dist` with binding
-      `VIEWER_ASSETS`, so wrangler serves the bundle as
-      `/viewer.js`. Local dev: `npm run build -w
-      @mdz-format/viewer` then `wrangler dev` from
-      `packages/mdz-viewer-hosted`. 32/32 worker tests pass.
+- [x] The viewer build emits TypeScript declarations and a self-contained
+      `dist/viewer.js`. The hosted Worker serves the module through its
+      `ASSETS` binding. See `packages/mdz-viewer-hosted/README.md` for the
+      local Worker and Chromium test commands.
 - [x] **Directive label i18n** — done 2026-04-25.
       `packages/mdz-viewer/src/directives.ts` now ships
       `LABELS_BY_LANG` covering 8 languages (en/es/fr/de/it/pt/ja/zh,
@@ -1406,36 +1374,21 @@ the drift this session found."
 
 **D. Test infrastructure + verification**
 
-- [x] **Phase 2.3a.7 Playwright integration scaffold** — done
-      2026-04-25. Scaffold landed at `editor-desktop/e2e/` with
-      `editor-desktop/playwright.config.ts` (single Electron
-      project, one worker, 30s timeout) and an electron-launch
-      fixture (`e2e/fixtures/electron-app.ts`) that probes for
-      the built main bundle and skips cleanly when Electron isn't
-      installed. `e2e/smoke.spec.ts` is the always-on baseline
-      (window mounts + `window.editorApi` 8-method surface
-      check). The remaining specs ship `.skip`-marked so the
-      test surface is reviewable: `open-save-roundtrip.spec.ts`,
-      `picker-modals.spec.ts` (9 directives), `compare-modals.spec.ts`
-      (versions + locales), `cell-runner.spec.ts` (per-cell ▶ +
-      Pyodide CDN). Renderer sets `body[data-mdz-ready='1']` once
-      bootstrap completes so the fixture can wait deterministically.
-      `@playwright/test` is in `optionalDependencies`; CI keeps the
-      existing typecheck + vitest validation. Phase 2.3a.7.1 will
-      build the fixture archive that unblocks the `.skip` stubs.
-- [x] **Verify viewer build pipeline emits `dist/index.js`
-      end-to-end** — done 2026-04-25. New `validate-viewer-build`
-      CI job runs `bun run build` in the viewer package + asserts
-      `dist/index.js` and `dist/index.d.ts` are emitted; greps
-      the compiled `dist/mdz-viewer.js` for `customElements` to
-      verify the custom-element registration survives compilation.
-      `packages/mdz-viewer-hosted/src/worker.ts` updated: the
-      stub script-tag now imports the URL matching the package's
-      `main` field instead of the speculative viewer path; the
-      entry point is `packages/mdz-viewer/src/index.ts`. Locally verified: `tsc -p tsconfig.build.json`
-      emits 11 .js + 11 .d.ts files; `dist/index.js` exists;
-      `dist/mdz-viewer.js` references `customElements` twice
-      (define + get).
+- [x] **Phase 2.3a.7 desktop end-to-end tests.** Playwright launches
+      the built Electron app with a sandboxed CommonJS preload
+      (`preload.cts` → `preload.cjs`). The smoke tests check the window
+      and exposed IPC methods. Using `e2e/fixtures/sample.mdz`, the
+      suite exercises open/save/reopen, 11 directive insertion scenarios,
+      snapshot reconstruction and synchronized English/French scrolling.
+      See the [Linux test instructions](editor-desktop/README.md#desktop-end-to-end-tests-on-linux).
+- [x] **Python cell scenarios.** Playwright routes requests to the pinned
+      `pyodide@0.26.4` development dependency and checks the output in
+      source and preview. A second test aborts the CDN request and checks
+      that the source stays unchanged and the Run button remains enabled.
+- [x] **Linux UI checks in CI.** Build the desktop editor and run the
+      Playwright suite under Xvfb with the native Electron binary.
+- [x] CI checks the viewer's module, declarations and custom element
+      registration. The browser bundle build rejects unresolved imports.
 - [x] **Phase 3.2 follow-up: per-asset `content_hash` mismatch**
       — done 2026-04-25. Extended `mdz verify` with a new
       `checkAssetHashes` pass that walks every
@@ -1510,33 +1463,13 @@ Only after there's real adoption:
 
 ---
 
-## Immediate next steps (this week / month)
+## Next steps for maintainers
 
-If this roadmap is approved, the first concrete actions are:
-
-1. **Decide the funding model** (`docs/FUNDING.md`) — this gates everything
-   else because it determines Phase 2 scope. Can be decided in a week;
-   execution (grant application, sponsor outreach) runs parallel to everything
-   below.
-2. **Write `docs/COMPETITIVE.md`** — honest comparison against Quarto, Jupyter
-   Book, Curvenote, Manubot, Stencila. If this document can't clearly name
-   MDZ's differentiators *today*, the roadmap is an expensive way to learn
-   nothing — rewrite the positioning first.
-3. **Merge rename PR** — touch every file, every URL, every type name; update
-   CLAUDE.md from "Markdown Zipped Container" to "Markdown Zipped Container."
-4. **Publish the revised `STATUS` banner** in README ("experimental research
-   project; tooling is pro-grade; format is not production-stable").
-5. **Ship the formal grammar draft** as `spec/grammar/mdz-directives.abnf`
-   — plan ≤2 weeks of work, not "3 days" (the prior estimate assumed no
-   iteration with the parser rebuild; realistically it co-evolves).
-6. **Start on `<mdz-viewer>` skeleton** — this is a 3-month build for the
-   core shell; math/highlight/video lazy-loaded over months 3–6.
-7. **Survey ≥20 potential users** (arXiv/Zenodo/OSF regulars, journal
-   production editors) on the scientific-paper positioning — validate the
-   niche AND the JATS-XML requirement before building for it.
-8. **Draft `spec/directives/cite-and-ref.md`** — cross-reference + citation
-   directives must land in v2.1 before the Phase 2 viewer ships, or the
-   viewer can't render real papers.
+The [external milestone tracker](https://github.com/danielsimonjr/mdz/issues/45)
+covers publishing, funding, field tests and standards approval. Use the
+[competitive comparison](docs/COMPETITIVE.md) and [funding options](docs/FUNDING.md)
+when planning the first pilot with authors and editors. Record consent,
+archive provenance and test results before reporting adoption.
 
 ---
 

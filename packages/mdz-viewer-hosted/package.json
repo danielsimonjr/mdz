@@ -2,13 +2,14 @@
   "name": "@mdz-format/viewer-hosted",
   "version": "0.1.0-alpha.0",
   "private": true,
-  "description": "Cloudflare Worker that renders any MDZ archive at a URL via the @mdz-format/viewer web component. Public instance at view.mdz-format.org.",
+  "description": "Cloudflare Worker for browser-side MDZ rendering with the @mdz-format/viewer web component.",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:smoke": "node smoke.mjs"
   },
   "dependencies": {
     "@mdz-format/viewer": "0.1.0-alpha.0"

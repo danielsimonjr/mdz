@@ -83,7 +83,7 @@ mdz/
 │   │   ├── ipynb-import.ts                        # .ipynb → .mdz bridge
 │   │   ├── main.ts                                # Electron glue + IPC handlers
 │   │   └── variant-encoder.ts                     # main-process sharp encoder (2.3b.6.2)
-│   ├── src/preload/{preload,types}.ts              # contextBridge surface + EditorApi types
+│   ├── src/preload/{preload.cts,types.ts}              # contextBridge surface + EditorApi types
 │   ├── src/renderer/                               # 22 modules; see source directory for full list
 │   │   ├── index.{html,ts}                        # main entry, sets body[data-mdz-ready=1] on bootstrap
 │   │   ├── editor-pane.ts                         # CodeMirror 6 + onPreviewRendered hook
@@ -104,11 +104,11 @@ mdz/
 │   │   ├── fixtures/{electron-app.ts,build-fixtures.mjs,sample.mdz}
 │   │   ├── smoke.spec.ts                          # always-on baseline (passing)
 │   │   ├── open-save-roundtrip.spec.ts            # Phase 2.3a.7.1 (passing against sample.mdz)
-│   │   └── {picker-modals,compare-modals,cell-runner}.spec.ts  # .skip stubs
+│   │   └── {picker-modals,compare-modals,cell-runner}.spec.ts  # Electron integration tests
 │   ├── playwright.config.ts                        # Phase 2.3a.7 e2e config
 │   ├── electron-builder.yml                        # 2.3a.6 release pipeline (env-var cert placeholders)
-│   ├── build-resources/                            # entitlements + placeholder icons
-│   ├── test/                                       # 21 test files, 394 cases
+│   ├── build-resources/                            # entitlements + application icons
+│   ├── test/                                       # unit tests
 │   └── README.md
 ├── browser-extension/                              # Phase 2.5 WebExtensions
 │   ├── manifest.json
@@ -135,7 +135,7 @@ mdz/
 │   ├── cli/test_cli_dual_extension.py              # Phase 0: archive compatibility
 │   ├── parity/rust_ts_manifest_parity.py           # Phase 4.1 Rust↔TS harness
 │   ├── python/test_deprecation.py                  # checksum → content_hash
-│   └── accessibility/                              # Phase 3.3 scaffold
+│   └── accessibility/                              # axe-core and Pa11y fixtures
 │       ├── fixtures/ (23 categories across 4 WCAG rule families)
 │       └── run_accessibility.py
 ├── docs/                                           # strategic documents

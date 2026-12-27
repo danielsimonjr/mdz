@@ -12,6 +12,11 @@ The package is private during the alpha. Install workspace dependencies
 with `bun install --frozen-lockfile` at the repository root. Import
 `@mdz-format/viewer` in a bundled workspace application or use the demo below.
 
+Run `bun run build` in this package to emit TypeScript declarations and a
+standalone `dist/viewer.js` ES module. The hosted reader and extension use
+that file directly. Import it with `<script type="module" src="/viewer.js"></script>`
+when serving the viewer without an application bundler.
+
 ## Use
 
 ### Declarative

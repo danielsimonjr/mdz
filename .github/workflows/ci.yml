@@ -134,6 +134,7 @@ jobs:
           # registration. If the file is suspiciously small or doesn't
           # mention `customElements`, the bundle is broken.
           test -s packages/mdz-viewer/dist/index.js
+          test -s packages/mdz-viewer/dist/viewer.js
           if ! grep -q "customElements" packages/mdz-viewer/dist/mdz-viewer.js; then
             echo "::error::compiled mdz-viewer.js does not reference customElements"
             exit 1
@@ -557,7 +558,7 @@ jobs:
         run: node --test integrations/vscode/test/*.test.js
 
   validate-editor-desktop:
-    name: Validate Editor Desktop (Phase 2.3a.1)
+    name: Validate Editor Desktop
     runs-on: ubuntu-latest
     steps:
       - name: Setup Bun
@@ -569,31 +570,27 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
 
-      - name: Install editor deps (skip Electron chrome blob)
-        # ELECTRON_SKIP_BINARY_DOWNLOAD=1 keeps CI fast — npm pulls
-        # `electron`'s JS surface (~10 MB) without the chrome binary
-        # (~200 MB). We DON'T use `--omit=optional` because npm's
-        # optional-deps handling has a known bug
-        # (https://github.com/npm/cli/issues/4828) where rollup's
-        # platform-specific native binaries (which npm marks as
-        # optional) get skipped, breaking vitest.
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - name: Install locked dependencies and native Electron
         run: |
-          cd editor-desktop
-          bun install
+          bun install --frozen-lockfile
+          node node_modules/electron/install.js
 
-      - name: Type-check the testable core (excludes Electron-deps)
+      - name: Check and build the desktop app
+        working-directory: editor-desktop
         run: |
-          cd editor-desktop
-          npx tsc --noEmit -p tsconfig.test.json
+          bun run typecheck
+          bun run test
+          bun run build
+          node --check dist/preload/preload.cjs
 
-      - name: Run archive-io unit tests
+      - name: Verify reproducible fixtures and run Electron UI tests
+        working-directory: editor-desktop
         run: |
-          cd editor-desktop
-          npx vitest run
+          node e2e/fixtures/build-fixtures.mjs
+          git diff --exit-code -- e2e/fixtures
+          xvfb-run -a bun run test:e2e
 
   validate-browser-extension:
     name: Validate Browser Extension (Phase 2.5)
@@ -627,8 +624,14 @@ jobs:
             | awk '/^sha256/ {print $2}' > /tmp/sha-a.txt
           node browser-extension/build.js --output /tmp/build-b.zip --print-sha256 \
             | awk '/^sha256/ {print $2}' > /tmp/sha-b.txt
+          test -s /tmp/sha-a.txt
           diff /tmp/sha-a.txt /tmp/sha-b.txt
           echo "Reproducible-build SHA-256 verified: $(cat /tmp/sha-a.txt)"
+
+      - name: Install the packaged extension in a clean Chromium profile
+        run: |
+          node_modules/.bin/playwright install --no-shell chromium
+          node tests/extension/smoke.mjs /tmp/build-a.zip
 
       - name: Verify reproducible-build doc reflects current state
         # Smoke check: REPRODUCIBLE_BUILD.md must mention manifest.json

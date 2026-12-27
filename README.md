@@ -346,8 +346,8 @@ caching, and a delta-snapshots-v1 reader. Hosted at
 MV3 cross-browser (Chrome / Firefox / Edge / Brave) extension at
 `browser-extension/`. Detects MDZ archives in tabs and renders
 them inline. Reproducible-build CI gate compares two sequential
-zips byte-for-byte. Real icon artwork + addon-store submissions
-are external-action items.
+ZIPs byte-for-byte. The package includes a standalone viewer and
+sized icons. Store review and publication remain pending.
 
 ### Legacy demos (pre-Phase-2, reference only)
 

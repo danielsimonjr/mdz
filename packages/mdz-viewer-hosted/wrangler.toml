@@ -1,41 +1,14 @@
-# Cloudflare Worker configuration for view.mdz-format.org
-#
-# Deploys the hosted MDZ viewer service — free, no-auth, CORS-friendly.
-# A user navigates to view.mdz-format.org?url=<archive-url> and gets a
-# rendering of the MDZ archive at that URL, without downloading it locally.
-#
-# Deploy: `npx wrangler deploy` (requires a Cloudflare account with the
-# domain configured).
-
 name = "mdz-viewer-hosted"
 main = "src/worker.ts"
-compatibility_date = "2024-10-01"
-# nodejs_compat needed for Buffer / stream polyfills used by the archive
-# inflator and sanitizer. Can be dropped once fflate + a pure-DOM path is
-# confirmed to work without Node globals on Workers.
-compatibility_flags = ["nodejs_compat"]
+compatibility_date = "2025-04-01"
 
-[observability]
-enabled = true
-head_sampling_rate = 1.0
-
-# Cache the rendered HTML aggressively — MDZ archives are content-addressed,
-# so if the URL points at a CDN blob with a stable hash the rendering is
-# immutable. Callers that want to force re-render add `?fresh=1`.
-[[rules]]
-type = "ESModule"
-globs = ["**/*.ts"]
-
-# Serve the bundled <mdz-viewer> web component as `/viewer.js`.
-# `npm run build` in `../mdz-viewer/` emits `dist/mdz-viewer.js`; the
-# Assets binding picks it up + serves with the right MIME + caching.
-# A run of `wrangler deploy` from this dir requires the viewer's dist
-# directory to exist — `npm run build -w @mdz-format/viewer` first.
+# Route requests through the Worker so only the browser bundle is public.
 [assets]
 directory = "../mdz-viewer/dist"
-binding = "VIEWER_ASSETS"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"
 
-# TODO: register view.mdz-format.org as a route once the domain is owned.
-# [[routes]]
-# pattern = "view.mdz-format.org/*"
-# custom_domain = true
+# Optional archive-specific social previews. Exact HTTPS URLs only.
+# [vars.COVER_IMAGES]
+# "https://papers.example.org/report.mdz" = "https://papers.example.org/cover.png"
