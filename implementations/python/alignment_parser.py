@@ -269,7 +269,7 @@ def _consume_fenced_block(lines: list[str], start: int) -> tuple[str, str, int]:
     body_lines: list[str] = []
     i = start + 1
     while i < len(lines):
-        if RE_FENCE.match(lines[i]):
+        if lines[i].strip() == "```":  # Only opening fences may carry a language.
             return lang, "\n".join(body_lines), i + 1
         body_lines.append(lines[i])
         i += 1

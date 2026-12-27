@@ -317,7 +317,7 @@ def _consume_fence(lines: list[str], start: int) -> tuple[str, str, int]:
     body: list[str] = []
     i = start + 1
     while i < len(lines):
-        if RE_FENCE.match(lines[i]):
+        if lines[i].strip() == "```":  # Only opening fences may carry a language.
             return lang, "\n".join(body), i + 1
         body.append(lines[i])
         i += 1
