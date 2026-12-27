@@ -1,6 +1,6 @@
 # Hosted MDZ reader
 
-This Cloudflare Worker serves the reader page and a standalone ES module.
+This Cloudflare Worker serves the reader page and ES modules for the browser.
 The browser opens local files and fetches remote archives directly. The
 Worker makes no outbound HTTP requests to archive or image URLs.
 
@@ -23,8 +23,10 @@ host must permit cross-origin reads. The URL appears in the page metadata
 and may be cached, so use public links without private credentials or tokens.
 The same-origin iframe route is `/embed.html?url=…`.
 
-Wrangler routes requests through the Worker first. Only `/viewer.js` reaches
-the `ASSETS` binding in `../mdz-viewer/dist`. Rebuild the sibling package after
+Wrangler routes requests through the Worker first. The page loads `/web/viewer.js`
+and requests math or range modules on demand. The self-contained bundle is
+available at `/viewer.js`. Only these browser scripts reach the `ASSETS`
+binding in `../mdz-viewer/dist`. Rebuild the sibling package after
 changes to the viewer. The HTML loads the module with a matching CSP nonce.
 The browser registers `<mdz-viewer>` and renders the document under Trusted
 Types enforcement in supporting browsers.

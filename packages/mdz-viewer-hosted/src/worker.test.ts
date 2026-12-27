@@ -303,13 +303,13 @@ describe("OG and Twitter meta tags", () => {
   });
 });
 
-describe("standalone viewer bundle", () => {
+describe("viewer bundles", () => {
   it.each(["/", "/?url=https://papers.example/doc.mdz", "/embed.html?url=https://papers.example/doc.mdz"])(
     "loads the local module on %s without a Worker-side archive request", async path => {
       const response = await get("https://view.example" + path);
       const nonce = /'nonce-([^']+)'/.exec(response.headers.get("Content-Security-Policy")!)![1];
       const body = await response.text();
-      expect(body).toContain(`<script type="module" nonce="${nonce}" src="/viewer.js"></script>`);
+      expect(body).toContain(`<script type="module" nonce="${nonce}" src="/web/viewer.js"></script>`);
       expect(body).not.toContain("/index.js");
       if (path === "/") {
         expect(body).toContain('type="file"');
@@ -320,17 +320,19 @@ describe("standalone viewer bundle", () => {
     },
   );
 
-  it.each(["GET", "HEAD"])("serves %s from the exact local ASSETS path", async method => {
+  it.each([
+    ["GET", "/viewer.js"], ["HEAD", "/viewer.js"], ["GET", "/web/viewer.js"], ["GET", "/web/math-A_b1.js"],
+  ])("serves %s %s from the exact local ASSETS path", async (method, path) => {
     const env = {
       ASSETS: {
         async fetch(url: URL, init: RequestInit) {
-          expect(String(url)).toBe("https://view.example/viewer.js");
+          expect(String(url)).toBe("https://view.example" + path);
           expect(init).toEqual({method});
           return new Response("export {}", { headers: { ETag: '"bundle"' } });
         },
       } as unknown as Fetcher,
     };
-    const response = await worker.fetch(new Request("https://view.example/viewer.js?url=https://example.com", {
+    const response = await worker.fetch(new Request("https://view.example" + path + "?url=https://example.com", {
       method, headers: { Cookie: "private" },
     }), env, CTX);
     expect(response.status).toBe(200);
@@ -344,7 +346,9 @@ describe("standalone viewer bundle", () => {
     const env = { ASSETS: { fetch: async () => new Response("missing", {status: 404}) } as unknown as Fetcher };
     const r = await worker.fetch(new Request("https://view.example/viewer.js"), env, CTX);
     expect(r.status).toBe(503);
-    expect((await get("https://view.example/index.js")).status).toBe(404);
+    for (const path of ["/index.js", "/web/viewer.js.map", "/web/other/module.js", "/web/%2Fetc.js"]) {
+      expect((await get("https://view.example" + path)).status).toBe(404);
+    }
   });
 });
 

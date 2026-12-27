@@ -3,8 +3,8 @@
  * map of path -> Uint8Array. Uses `fflate` (8KB gzipped) instead of JSZip
  * (40KB+ gzipped) to fit the viewer's size budget.
  *
- * Accepts both .mdz (new) and .mdx (legacy) archives transparently — the
- * format is byte-identical; only the extension / MIME type differs.
+ * Normalize the legacy version field on read while retaining the original
+ * archive entries for byte-level integrity checks.
  */
 
 import { unzipSync } from "fflate";

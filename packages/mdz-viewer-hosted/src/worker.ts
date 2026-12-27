@@ -7,6 +7,7 @@
  *                             and passes the archive URL to it
  *   GET /embed.html         → minimal embeddable shell (no chrome)
  *   GET /viewer.js          → self-contained module from the ASSETS binding
+ *   GET /web/*.js           → browser entry and on-demand dependencies
  *   GET /robots.txt         → allow crawling of the landing page only
  *
  * Security posture (implements ROADMAP Phase 3.1 CSP profile):
@@ -131,18 +132,19 @@ export default {
     // Mint a fresh nonce for each generated HTML response.
     const nonce = newNonce();
 
+    // Forward only the offline module or generated web modules. Discard
+    // any query string, credentials and cookies from the incoming request.
+    if (url.pathname === "/viewer.js" || /^\/web\/[\w-]+\.js$/.test(url.pathname)) {
+      const asset = await env.ASSETS.fetch(new URL(url.pathname, url.origin), { method: request.method });
+      if (asset.status !== 200) return text("Viewer bundle unavailable", 503);
+      const headers = new Headers(asset.headers);
+      headers.set("Content-Type", "text/javascript; charset=utf-8");
+      headers.set("X-Content-Type-Options", "nosniff");
+      headers.set("Cache-Control", "no-cache");
+      return new Response(request.method === "HEAD" ? null : asset.body, { headers });
+    }
+
     switch (url.pathname) {
-      case "/viewer.js": {
-        // Always use the local binding and a fixed path. Neither the archive URL
-        // nor credentials from the incoming request are forwarded.
-        const asset = await env.ASSETS.fetch(new URL("/viewer.js", url), { method: request.method });
-        if (asset.status !== 200) return text("Viewer bundle unavailable", 503);
-        const headers = new Headers(asset.headers);
-        headers.set("Content-Type", "text/javascript; charset=utf-8");
-        headers.set("X-Content-Type-Options", "nosniff");
-        headers.set("Cache-Control", "no-cache");
-        return new Response(request.method === "HEAD" ? null : asset.body, { headers });
-      }
       case "/":
       case "/index.html":
         return html(renderIndexPage(url, nonce, env.COVER_IMAGES), 200, url, nonce);
@@ -418,7 +420,7 @@ function baseShell(opts: ShellOptions): string {
       code { background: #222; }
     }
   </style>
-  <script type="module" nonce="${nonce}" src="/viewer.js"></script>
+  <script type="module" nonce="${nonce}" src="/web/viewer.js"></script>
 </head>
 <body>
 ${body}

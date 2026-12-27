@@ -135,6 +135,7 @@ jobs:
           # mention `customElements`, the bundle is broken.
           test -s packages/mdz-viewer/dist/index.js
           test -s packages/mdz-viewer/dist/viewer.js
+          test -s packages/mdz-viewer/dist/web/viewer.js
           if ! grep -q "customElements" packages/mdz-viewer/dist/mdz-viewer.js; then
             echo "::error::compiled mdz-viewer.js does not reference customElements"
             exit 1

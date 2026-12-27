@@ -12,10 +12,18 @@ The package is private during the alpha. Install workspace dependencies
 with `bun install --frozen-lockfile` at the repository root. Import
 `@mdz-format/viewer` in a bundled workspace application or use the demo below.
 
-Run `bun run build` in this package to emit TypeScript declarations and a
-standalone `dist/viewer.js` ES module. The hosted reader and extension use
-that file directly. Import it with `<script type="module" src="/viewer.js"></script>`
-when serving the viewer without an application bundler.
+Run `bun run build` in this package to emit TypeScript declarations and
+both ES module builds. Use `node bundle.mjs` for the browser files alone.
+
+- **Hosted component** — serve all of `dist/web/` together. Import
+  `<script type="module" src="/web/viewer.js"></script>`. The component
+  loads KaTeX when the expanded document contains inline or display math,
+  including math in included files. HTTP range support loads separately
+  when requested. The build checks the gzip size of all initial modules
+  against 90 kB and all modules combined against 250 kB.
+- **Standalone** — use `dist/viewer.js` for the extension or deployments
+  requiring one offline file. This module includes the synchronous
+  `renderMarkdown` API and its math renderer.
 
 ## Use
 
@@ -94,7 +102,8 @@ Screen-reader testing and formal WCAG conformance review remain open.
 
 The offline ES module includes KaTeX and the range reader, with no external
 imports. It measures about 193 KB gzipped against the 250 KB full-viewer
-target. Meeting the 90 KB text-only web target requires a split build.
+target. The split web build measures about 29.4 kB for text and 191.1 kB
+for all JavaScript modules combined.
 
 ## What's missing from 0.1.0
 

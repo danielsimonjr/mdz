@@ -2,6 +2,7 @@
 // archive, including Trusted Types and the page's script nonce.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import AdmZip from "adm-zip";
 import { chromium } from "@playwright/test";
 
 const origin = "http://127.0.0.1:8797";
@@ -11,6 +12,10 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 try {
   const page = await browser.newPage();
   const failures = [];
+  const scripts = new Set();
+  page.on("request", request => {
+    if (request.resourceType() === "script") scripts.add(new URL(request.url()).pathname);
+  });
   page.on("pageerror", error => failures.push(error.message));
   page.on("console", message => {
     if (message.type() === "error") failures.push(message.text());
@@ -27,6 +32,24 @@ try {
     if (new URL(url).origin === origin) return route.continue();
     return route.abort();
   });
+  await page.goto(origin + "/");
+  const initiallyLoaded = [...scripts];
+  assert.ok(initiallyLoaded.includes("/web/viewer.js"));
+  const zip = new AdmZip(await readFile(example));
+  const load = async markdown => {
+    zip.updateFile("document.md", Buffer.from(markdown));
+    await page.locator("#archive").setInputFiles({
+      name: "local.mdz", mimeType: "application/vnd.mdz-container+zip", buffer: zip.toBuffer(),
+    });
+  };
+  await load("# Text only");
+  await page.locator(".mdz-content").getByText("Text only", { exact: true }).waitFor({timeout: 8000});
+  assert.deepEqual([...scripts], initiallyLoaded);
+  await load("# With math\n\n$x^2$");
+  await page.locator(".mdz-content .katex").first().waitFor({timeout: 8000});
+  assert.ok(scripts.size > initiallyLoaded.length);
+  assert.deepEqual(failures, []);
+  console.log("Loaded math on demand", [...scripts]);
   for (const path of ["/", "/?url=" + encodeURIComponent(archive), "/embed.html?url=" + encodeURIComponent(archive)]) {
     const response = await page.goto(origin + path);
     assert.match(response.headers()["content-security-policy"], /require-trusted-types-for 'script'/);

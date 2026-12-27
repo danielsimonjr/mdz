@@ -3,7 +3,7 @@
  *
  * Transforms `::cell` / `::output` / `::fig` / `::eq` / `::tab` / `::ref` /
  * `::cite` / `::bibliography` directives into HTML that survives the
- * `render.ts` sanitizer. Runs BEFORE `marked.parse` so the resulting
+ * `render-core.ts` sanitizer. Runs BEFORE `marked.parse` so the resulting
  * markdown is a mix of plain markdown and HTML islands.
  *
  * Why two-pass:
@@ -16,7 +16,7 @@
  *     id-to-number map, which is why pass 1 has to finish first.
  *
  * Sanitizer interaction: every output token uses tags from
- * `render.ts::ALLOWED_TAGS` (figure, figcaption, div, span, cite, a,
+ * `render-core.ts::ALLOWED_TAGS` (figure, figcaption, div, span, cite, a,
  * section, ol, li) and attributes from `GLOBAL_ALLOWED_ATTRS` (id, class,
  * aria-*). No `data-*` attributes — those are not in the global allowlist
  * and would be stripped, so we use class names to convey metadata

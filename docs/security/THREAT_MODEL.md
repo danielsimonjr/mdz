@@ -46,7 +46,7 @@ in-scope and the mitigations below target them.
 ### T1 — Script injection via markdown
 **Spoofing / Elevation.** Attacker embeds `<script>` / `<iframe>` / `onerror`
 attributes hoping the viewer renders them.
-- **Mitigation:** `packages/mdz-viewer/src/render.ts` allowlist sanitizer
+- **Mitigation:** `packages/mdz-viewer/src/render-core.ts` allowlist sanitizer
   strips every non-whitelisted tag and every `on*` attribute. CSP
   `script-src 'self'` blocks execution even if a script tag slips through.
 - **Negative tests:** `tests/security/csp/` (Phase 3 deliverable).

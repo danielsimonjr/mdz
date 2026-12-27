@@ -26,7 +26,7 @@
  *   - Shadow DOM isolates styles from the host page.
  *   - No external CSS — styles inline in the shadow root to stay self-contained.
  *   - Markdown rendered via `marked` with a minimal sanitizer pass; dangerous
- *     HTML is stripped. See `render.ts`.
+ *     HTML is stripped. See `render-core.ts`.
  *   - Assets (images, video) loaded as blob URLs from the archive; no external
  *     network requests after the archive is fetched (offline-ready).
  */
@@ -34,7 +34,8 @@
 import { observeMedia } from "./lazy-media.js";
 import { loadArchive, getAssetURL, ArchiveLoadError } from "./archive.js";
 import type { LoadedArchive } from "./archive.js";
-import { renderMarkdown, toSanitizedHtml } from "./render.js";
+import { renderExpanded, toSanitizedHtml } from "./render-core.js";
+import { prepareMarkdown } from "./prepare-markdown.js";
 import type { Manifest } from "./manifest-types.js";
 
 // ---------------------------------------------------------------------------
@@ -148,8 +149,14 @@ class MDZViewerElement extends HTMLElement {
       const preferred = this.#parsePreferredLocales();
       const archive = await loadArchive(source, { preferredLocales: preferred, streaming: this.hasAttribute("streaming") });
       if (generation !== this.#generation) return;
+      const prepared = await prepareMarkdown(archive.content, {
+        references: archive.references,
+        citationStyle: archive.manifest.content.citation_style,
+        archiveEntries: archive.entries,
+      });
+      if (generation !== this.#generation) return;
       this.#archive = archive;
-      this.#render();
+      this.#render(prepared);
       this.dispatchEvent(
         new CustomEvent("mdz-loaded", {
           detail: { manifest: archive.manifest },
@@ -182,7 +189,7 @@ class MDZViewerElement extends HTMLElement {
     return raw.split(",").map((s) => s.trim()).filter(Boolean);
   }
 
-  #render(): void {
+  #render(prepared: string): void {
     if (!this.#archive) return;
     this.#revokeObjectURLs();
     const contentHost = this.#root.querySelector<HTMLElement>(".mdz-content");
@@ -190,7 +197,7 @@ class MDZViewerElement extends HTMLElement {
     const metaEl = this.#root.querySelector<HTMLElement>(".mdz-meta");
     if (!contentHost || !titleEl || !metaEl) return;
 
-    const { manifest, content, activeLocale } = this.#archive;
+    const { manifest, activeLocale } = this.#archive;
     titleEl.textContent = manifest.document.title;
 
     const authors = (manifest.document.authors ?? [])
@@ -199,14 +206,11 @@ class MDZViewerElement extends HTMLElement {
     const localeHint = activeLocale ? ` · ${activeLocale}` : "";
     metaEl.textContent = `${authors || "—"}${localeHint}`;
 
-    const html = renderMarkdown(content, {
+    const html = renderExpanded(prepared, {
       deferMedia: Boolean(this.#archive.loadAsset),
       resolveAsset: (path) => this.#resolveAsset(path),
-      references: this.#archive.references,
-      citationStyle: manifest.content.citation_style,
-      archiveEntries: this.#archive.entries,
     });
-    // Render is safe-by-construction (sanitizer in render.ts); direct
+    // Render is safe-by-construction (sanitizer in render-core.ts); direct
     // innerHTML is intentional here. Untrusted HTML in the markdown gets
     // stripped before it reaches this line.
     contentHost.innerHTML = toSanitizedHtml(html) as string;
@@ -426,7 +430,6 @@ class MDZViewerElement extends HTMLElement {
       target.focus();
       target.scrollIntoView({ block: "nearest" });
     });
-    this.#applyTheme();
   }
 }
 

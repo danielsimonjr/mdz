@@ -271,7 +271,7 @@ maintainer, double it.
 | Sub-phase | State | What landed | What's pending |
 |-----------|-------|-------------|----------------|
 | 2.1 viewer | **partial** | sanitizer + directives (cross-refs / citations / bibliography / `::cell` / `::output` / `::include`, 50 tests with i18n labels), CSL-JSON references, KaTeX math, IndexedDB cache, **delta-snapshots-v1 reader** (24 tests), `bundle.mjs` for standalone ESM output. Archive caching follows successful parsing. | human accessibility review, npm release and demo hosting |
-| 2.2 hosted | **Tested locally** | The Worker serves the standalone `/viewer.js` bundle through `ASSETS`. File, URL and embedded views work with Trusted Types. Operators can configure public cover images. | Deployment and DNS |
+| 2.2 hosted | **Tested locally** | The Worker loads `/web/viewer.js` through `ASSETS` and exposes the offline `/viewer.js` module. File, URL and embedded views work with Trusted Types. Operators can configure public cover images. | Deployment and DNS |
 | 2.3a editor MVP | **Desktop alpha with Electron end-to-end coverage** | Source editor, asset sidebar, notebook import, picker pack, installer builds and updater. Playwright exercises the built editor on Linux with a deterministic archive fixture. | Certificate and notarization secrets (external accounts) and native platform review |
 | 2.3b editor Pro | **implemented in the alpha** | 2.3b.1 Pyodide (kernel layer + UI + CSP + `kernels.python.runtime` save + per-cell Run buttons) / 2.3b.2 a11y checker / 2.3b.3 block-diff algorithm + Compare-versions modal / 2.3b.4 annotation data layer + sidebar UI / 2.3b.4.3 reply-creation flow (IPC `annotations:save` + `--role=public\|editor` flag + Reply button) / 2.3b.5 locale data layer + read-write Compare-locales modal + Add-locale command / 2.3b.6 variant planner + sharp encoder + Generate-variants IPC + UI / 2.3b.7.1–5 non-core picker pack. Signed editorial decisions, selection comments, optional signed replies and deferred video extraction. | Native platform review |
 | 2.4 EPUB bridge | **shipped** | `mdz export-epub` (yazl-based, deterministic, EPUB OCF §4.3-correct) + `mdz import-epub` (15 tests); fidelity matrix doc; round-trip CI gate; chapter spine preservation and symmetric `::fig`/`::eq`/`::tab` directive round-trip | Original filenames, IDs and nested EPUB navigation remain lossy |
@@ -288,14 +288,14 @@ core is ~30KB gzipped):
 
 - Core shell (parse + render markdown + layout + ARIA): **target ≤80KB gzipped**
 - Math (KaTeX): lazy-loaded on first `$...$` or `::eq`, ~75KB gzipped
-- Syntax highlighting: lazy-loaded on first fenced code block, ~30KB gzipped
+- Syntax highlighting budget for future optional highlighters: ~30KB gzipped
 - Archive loading (JSZip or fflate — prefer fflate, ~8KB gzipped): bundled
 - **Total first paint for text-only documents: ≤90KB gzipped**
 - **Total fully loaded with math+code+video: ≤250KB gzipped**
 
-The standalone offline build includes KaTeX and the range reader on first
-load. It currently measures about 193 KB gzipped. This exceeds the text-only
-target. A smaller split build remains a performance goal for web delivery.
+The web build checks both budgets. It measures about 29.4 kB gzipped
+for text and 191.1 kB for all JavaScript modules combined. The extension
+uses one self-contained module for offline access.
 
 Deliverables:
 
@@ -1208,7 +1208,7 @@ normal completion flow.
       `scientific-paper-v1` profile. Plus a top-level README
       explaining how to bundle into a `.mdz` and validate.
 - [x] The viewer build emits TypeScript declarations and a self-contained
-      `dist/viewer.js`. The hosted Worker serves the module through its
+      `dist/viewer.js` plus the split web build. The Worker serves them through its
       `ASSETS` binding. See `packages/mdz-viewer-hosted/README.md` for the
       local Worker and Chromium test commands.
 - [x] **Directive label i18n** — done 2026-04-25.
