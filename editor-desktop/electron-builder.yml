@@ -98,7 +98,7 @@ linux:
 publish:
   - provider: github
     owner: danielsimonjr
-    repo: mdx
+    repo: mdz
     releaseType: release
     # `private: false` is the default; setting it explicit so a
     # future repo-rename audit catches this line.

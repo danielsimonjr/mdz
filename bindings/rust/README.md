@@ -9,7 +9,7 @@ deferred to later phases (see Phase 3.2 / 4.1 of `../../ROADMAP.md`).
 
 ```toml
 [dependencies]
-mdz = { git = "https://github.com/danielsimonjr/mdx", branch = "master", package = "mdz" }
+mdz = { git = "https://github.com/danielsimonjr/mdz", branch = "master", package = "mdz" }
 ```
 
 Once the crate is published to crates.io:

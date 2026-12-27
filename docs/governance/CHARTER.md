@@ -36,7 +36,7 @@ interchange format for **executable scientific papers**. Specifically:
 - ABNF grammar for MDZ directives.
 - Profile schema (`spec/profiles/*.json`).
 - Conformance test suite (`tests/conformance/`).
-- Reference implementations hosted in the github.com/danielsimonjr/mdx
+- Reference implementations hosted in the github.com/danielsimonjr/mdz
   repository (or its successor).
 - Interop liaison with JATS 1.3, EPUB 3.3, ipynb 4.5, CSL-JSON 1.0.
 - Security threat model + CSP profile.

@@ -286,12 +286,12 @@ function renderLandingBody(nonce: string): string {
       <h2>What is MDZ?</h2>
       <p>MDZ is an open file format for executable scientific papers — a signed
       ZIP archive containing manuscript, data, code, figures, and provenance.
-      <a href="https://github.com/danielsimonjr/mdx">Specification on GitHub</a>.</p>
+      <a href="https://github.com/danielsimonjr/mdz">Specification on GitHub</a>.</p>
     </section>
   </main>
   <footer>
     <p><small>Self-hosted on Cloudflare Workers. Source:
-    <a href="https://github.com/danielsimonjr/mdx/tree/master/packages/mdz-viewer-hosted">
+    <a href="https://github.com/danielsimonjr/mdz/tree/master/packages/mdz-viewer-hosted">
     packages/mdz-viewer-hosted</a>. MIT-licensed.</small></p>
   </footer>
   <script nonce="${nonce}">

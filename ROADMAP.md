@@ -57,10 +57,10 @@ assumes the new name is in place so we don't have to re-brand docs/URLs/tests tw
 
 ### 0.1 Rename MDX → MDZ
 
-- [ ] Repo rename `danielsimonjr/mdx` → `danielsimonjr/mdz` (GitHub preserves redirect) — **verified 2026-04-24: still at mdx.git**
+- [x] Repository renamed to [danielsimonjr/mdz](https://github.com/danielsimonjr/mdz). Desktop publishing and project links use the canonical name.
 - [x] File extension `.mdx` → `.mdz` (keep `.mdx` as a read-only alias during transition) — writers emit `.mdz`, readers accept both through 2027-01-01 per CLAUDE.md policy
 - [x] MIME type `application/vnd.mdx-container+zip` → `application/vnd.mdz-container+zip` — both declared; readers accept both
-- [ ] All directory names: `/mdx/**` → `/mdz/**` — **deferred:** CLAUDE.md Repository Structure notes repo root is still `mdx/` and source files still `mdx_format.{ts,py}`; churn cost too high for one PR, scheduled for Phase 1 parser-rebuild landing
+- [ ] **Deferred** — rename the remaining `mdx_format.ts` and `mdx_format.py` modules together with their imports.
 - [x] All class/type names: `MDXDocument` → `MDZDocument`, `MDXManifest` → `MDZManifest`, etc. — 53 `MDZDocument`/`MDZManifest` references in `mdx_format.ts`; `MDX*` aliases retained through 2027-01-01
 - [ ] npm package name reservation (if published): `@mdz-format/core`, `@mdz-format/viewer` — external action, not verified
 - [ ] Domain: move spec to `mdz-format.org` (keep old domain redirecting) — external action
@@ -274,16 +274,16 @@ maintainer, double it.
 5. 2.5 browser extension (depends on 2.1)
 6. 2.3b editor Pro features (depends on 2.3a and real author feedback)
 
-### Status snapshot (2026-09-07)
+### Status snapshot (2026-12-27)
 
 | Sub-phase | State | What landed | What's pending |
 |-----------|-------|-------------|----------------|
-| 2.1 viewer | **partial** | sanitizer + directives (cross-refs / citations / bibliography / `::cell` / `::output` / `::include`, 50 tests with i18n labels), CSL-JSON references, KaTeX math, IndexedDB cache, **delta-snapshots-v1 reader** (24 tests), `tsconfig.build.json` for single-file ESM emit. 150/150 viewer tests pass. | full keyboard a11y pass, npm publish, demo site, fragment-aware `::include` |
+| 2.1 viewer | **partial** | sanitizer + directives (cross-refs / citations / bibliography / `::cell` / `::output` / `::include`, 50 tests with i18n labels), CSL-JSON references, KaTeX math, IndexedDB cache, **delta-snapshots-v1 reader** (24 tests), `tsconfig.build.json` for single-file ESM emit. Archive caching follows successful parsing. | full keyboard a11y pass, npm publish, demo site, fragment-aware `::include` |
 | 2.2 hosted | **code-ready, not deployed** | full Cloudflare Worker (35 tests) + `wrangler.toml [assets]` block pointing at `../mdz-viewer/dist` + `VIEWER_ASSETS` binding so `/viewer.js` serves the real bundle | `wrangler deploy` to `view.mdz-format.org` (external action), per-archive cover-image extraction |
 | 2.3a editor MVP | **feature-complete + e2e scaffold + open/save round-trip e2e** | 2.3a.1–6 all shipped: shell, source pane, asset sidebar, .ipynb import, picker pack, `electron-builder.yml` + 3-platform CI matrix + auto-update feed. Pipeline produces unsigned installers today and auto-signs when cert secrets arrive in CI. 2.3a.7 Playwright scaffold landed (`editor-desktop/e2e/` with electron-launch fixture + smoke baseline). 2.3a.7.1 deterministic fixture archive `sample.mdz` (3.5 KB, byte-identical across rebuilds, manifest + 2 locales + 2-snapshot chain + 1 image asset with verified content_hash) checked in alongside `build-fixtures.mjs` builder; `e2e/open-save-roundtrip.spec.ts` unskipped and exercises the full openFromPath → mutate → saveToPath → reopen path through the contextBridge. | Cert/notarization secrets (external accounts), real icon artwork, fixture-driven unskips for picker / compare / cell-runner stubs (need `data-test-id` selectors first) |
 | 2.3b editor Pro | **all 7 sub-phases shipped + reply-creation + role flag** | 2.3b.1 Pyodide (kernel layer + UI + CSP + `kernels.python.runtime` save + per-cell Run buttons) / 2.3b.2 a11y checker / 2.3b.3 block-diff algorithm + Compare-versions modal / 2.3b.4 annotation data layer + sidebar UI / 2.3b.4.3 reply-creation flow (IPC `annotations:save` + `--role=public\|editor` flag + Reply button) / 2.3b.5 locale data layer + read-write Compare-locales modal + Add-locale command / 2.3b.6 variant planner + sharp encoder + Generate-variants IPC + UI / 2.3b.7.1–5 non-core picker pack. **397/397 editor-desktop tests pass.** | Comment / accept / reject creation flows (need text-selection UX), cryptographic signing (key-management UX) |
 | 2.4 EPUB bridge | **shipped** | `mdz export-epub` (yazl-based, deterministic, EPUB OCF §4.3-correct) + `mdz import-epub` (15 tests); fidelity matrix doc; round-trip CI gate; symmetric `::fig`/`::eq`/`::tab` directive round-trip | Per-chapter spine preservation |
-| toolchain | **TypeScript 7 on Bun** | Workspace pinned to `bun@1.4.2` + `typescript ^7.0.2`. `cli/` converted from CommonJS JavaScript to ESM TypeScript (15 sources, 5 suites, 93 tests); `@yao-pkg/pkg` dropped for `bun build --compile`. Workspace typecheck fan-out covers 5 packages (was 3). | Tighten `cli` typing: class fields are `any` and `strict` is off, pending generated types from `spec/manifest-v2.schema.json` |
+| toolchain | **TypeScript 7 on Bun** | Workspace pinned to `bun@1.4.2` + `typescript ^7.0.2`. `cli/` converted from CommonJS JavaScript to ESM TypeScript (15 sources, 6 suites, 95 tests); `@yao-pkg/pkg` dropped for `bun build --compile`. Workspace typecheck fan-out covers 5 packages (was 3). | Tighten `cli` typing: class fields are `any` and `strict` is off, pending generated types from `spec/manifest-v2.schema.json` |
 | 2.5 browser ext | **code-ready, hardened, deterministic build** | MV3 manifest, scripts, 16 tests (13 manifest + 3 build-determinism), reproducible Node bundler at `browser-extension/build.js`, CI 2x-build SHA-256 diff, placeholder icons | Real icon artwork, AMO / Chrome / Edge / Brave submissions, browser-driven smoke tests |
 
 ### 2.1 `<mdz-viewer>` web component — *the* highest-impact deliverable

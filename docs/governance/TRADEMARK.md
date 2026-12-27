@@ -123,7 +123,7 @@ The trademark will **never** be used to:
 Trademark questions / usage requests: [TBD — will be an email address
 once there's a trademark office to route them to].
 
-Until then, open an issue at `github.com/danielsimonjr/mdx` tagged
+Until then, open an issue at `github.com/danielsimonjr/mdz` tagged
 `trademark` and the founder will respond.
 
 ## Precedents and inspiration

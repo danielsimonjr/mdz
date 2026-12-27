@@ -1,6 +1,6 @@
 ---
 name: Specification Clarification
-about: Request clarification on the MDX format specification
+about: Request clarification on the MDZ format specification
 title: '[SPEC] '
 labels: specification
 assignees: ''

@@ -87,7 +87,7 @@ parser_config.mdz = {
   install_info = {
     -- Default branch is `master` (not `main`); repo may rename to `mdz`
     -- once tooling + adoption warrant it — check the actual repo URL.
-    url = "https://github.com/danielsimonjr/mdx/tree/master/tree-sitter-mdz",
+    url = "https://github.com/danielsimonjr/mdz/tree/master/tree-sitter-mdz",
     files = {"src/parser.c"},
   },
   filetype = "mdz",

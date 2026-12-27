@@ -31,14 +31,14 @@ extensions and both MIME types (`application/vnd.mdx-container+zip` and
 
 ## Repository Structure
 
-Note on paths: the repo root directory is still `mdx/` and the TypeScript /
+Note on paths: the repository is now `mdz/`. The TypeScript /
 Python implementation files are still `mdx_format.ts` / `mdx_format.py`.
 Renaming the files would churn every import statement in one PR; deferred
 to the Phase 1 parser-rebuild landing. Class/type names inside those files
 are now `MDZ*` with `MDX*` deprecated aliases.
 
 ```
-mdx/                                    # (directory name deferred-rename)
+mdz/
 ├── spec/
 │   ├── MDX_FORMAT_SPECIFICATION.md                 # v1.0 formal spec
 │   ├── MDX_FORMAT_SPECIFICATION_v1.1.md            # v1.1 alignment
