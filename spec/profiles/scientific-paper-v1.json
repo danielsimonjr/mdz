@@ -3,10 +3,10 @@
   "id": "https://mdz-format.org/profiles/scientific-paper/v1",
   "name": "Scientific Paper",
   "version": "1.1.0",
-  "description": "A peer-reviewable, signable, reproducible scientific paper. Requires IMRaD structure, CSL-JSON bibliography, SPDX license, at least one ORCID-resolvable author DID, and declared accessibility baseline. Tightened per the scientific-paper positioning (docs/POSITIONING.md).",
+  "description": "A peer-reviewable, signable, reproducible scientific paper. Requires IMRaD structure, CSL-JSON bibliography, SPDX license, author identifiers linked to ORCID, and declared accessibility baseline. Tightened per the scientific-paper positioning (docs/POSITIONING.md).",
   "enforcement_status": {
     "status": "partial",
-    "note": "CLI validation checks manifest field presence and required extensions. Review section structure, bibliography, author identifiers and signatures separately."
+    "note": "CLI validation checks field presence, extensions and required file presence. Review section structure, bibliography, author identifiers and signatures separately."
   },
 
   "required_sections": [
@@ -66,7 +66,7 @@
     {
       "rule": "author_requires_did_or_orcid",
       "value": true,
-      "description": "Every author entry must have either a did:web resolving to an ORCID record, or an explicit orcid field. Unattributed papers are not valid scientific contributions.",
+      "description": "Every author entry must have either a did:web resolving to an ORCID record or an ORCID URI in the author url field. Unattributed papers are not valid scientific contributions.",
       "severity": "error"
     },
     {
@@ -162,16 +162,16 @@
       "min_count": 1,
       "description": "At least one author signature required for submission."
     },
-    "corresponding_author": {
+    "https://mdz-format.org/roles/corresponding-author": {
       "min_count": 1,
-      "description": "Exactly one corresponding-author signature required."
+      "description": "At least one corresponding-author signature required for submission."
     }
   },
 
   "notes": [
     "Use ::fig{id=X} / ::eq{id=X} / ::tab{id=X} for labelable figures, equations, and tables; reference via ::ref[X].",
     "Cite sources via ::cite[key] resolving against references.json (CSL-JSON).",
-    "Include a DOI in document.custom.doi once minted via Crossref or DataCite.",
+    "Include a DOI in custom.doi once minted via Crossref or DataCite.",
     "Record preprint-to-published provenance in document.derived_from[].",
     "Re-signing is required after every content change; stale signatures block submission."
   ]

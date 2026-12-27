@@ -3,6 +3,7 @@
  */
 
 import fs from 'fs';
+import { parseManifest } from '@mdz-format/validation/archive';
 import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import chalk from 'chalk';
@@ -70,7 +71,7 @@ async function infoCommand(file, options) {
             spinner.fail(chalk.red('Invalid MDZ file: missing manifest.json'));
             process.exit(1);
         }
-        const manifest = canonicalManifest(JSON.parse(manifestEntry.getData().toString('utf8')));
+        const manifest = canonicalManifest(parseManifest(manifestEntry.getData()));
 
         spinner.stop();
 

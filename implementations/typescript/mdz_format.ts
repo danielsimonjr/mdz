@@ -28,6 +28,11 @@
  * @packageDocumentation
  */
 
+import { manifestErrors } from "@mdz-format/validation";
+import {
+  archiveErrors, assetFiles, byHashDigest, contentFiles, digestHex, orderedMembers,
+  manifestChecksumBytes, parseManifest, validArchivePath,
+} from "@mdz-format/validation/archive";
 import JSZip from "jszip";
 
 // ============================================================================
@@ -1212,8 +1217,8 @@ export interface HistoryConfig {
  * Integrity configuration.
  */
 export interface IntegrityConfig {
-  /** Hash algorithm */
-  algorithm: string;
+  /** Optional algorithm, which must agree with the checksum prefix. */
+  algorithm?: "sha256" | "sha512" | "blake3";
   /** Checksum of the manifest itself */
   manifest_checksum?: string;
 }
@@ -1497,20 +1502,38 @@ export async function computeChecksum(
   data: ArrayBuffer | Uint8Array,
   algorithm: string = "SHA-256"
 ): Promise<string> {
-  // Use Web Crypto API
-  if (typeof crypto !== "undefined" && crypto.subtle) {
-    // TS lib now distinguishes ArrayBuffer from SharedArrayBuffer via
-    // Uint8Array<ArrayBufferLike>. crypto.subtle.digest wants a BufferSource
-    // backed by a plain ArrayBuffer. Cast through BufferSource explicitly.
-    const hashBuffer = await crypto.subtle.digest(algorithm, data as BufferSource);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    const hashHex = hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
-    return `${algorithm.toLowerCase().replace("-", "")}:${hashHex}`;
-  }
+  const name = algorithm.toLowerCase().replace("-", "");
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+  return name + ":" + digestHex(name, bytes);
+}
 
-  // Fallback: return empty checksum (Node.js without webcrypto should use crypto module)
-  console.warn("Crypto API not available, skipping checksum");
-  return "";
+const utf8 = new TextEncoder();
+// Preserve a leading BOM as part of the entry-point bytes for §9.4.
+const markdownDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const versionPattern = /^(?:1\.(?:0|[1-9]\d*)|2\.0)\.(?:0|[1-9]\d*)$/;
+const hashPattern = /^(?:(?:sha256|blake3):[a-f0-9]{64}|sha512:[a-f0-9]{128})$/;
+
+function validFilePath(path: string): boolean {
+  return validArchivePath(path) && !path.endsWith("/");
+}
+
+/** Compute the domain-separated link in §16.3.1, independent of signer trust. */
+export async function sigChainPrevHashV2(previous: SignatureEntry): Promise<string> {
+  // This fixed four-string record is already in JCS key order.
+  const fields = JSON.stringify({
+    algorithm: previous.algorithm ?? "",
+    signature: previous.signature ?? "",
+    signer_did: previous.signer?.did ?? "",
+    timestamp: previous.timestamp ?? "",
+  });
+  return computeChecksum(utf8.encode("mdz-sig-chain-v2|" + fields));
+}
+
+async function verifyHash(path: string, bytes: Uint8Array, hash: string): Promise<void> {
+  if (!hashPattern.test(hash)) throw new Error("Malformed hash for " + path);
+  const algorithm = hash.split(":")[0];
+  const computed = await computeChecksum(bytes, algorithm);
+  if (hash !== computed) throw new Error("Hash mismatch for " + path);
 }
 
 /**
@@ -1635,8 +1658,8 @@ export function cleanObject<T extends object>(obj: PlainObject<T>): Partial<T> {
 // MDZManifest Class
 // ============================================================================
 
-function parseArchiveManifest(json: string): { data: MDZManifestData; legacy: boolean } {
-  const data = JSON.parse(json);
+function parseArchiveManifest(json: string | Uint8Array): { data: MDZManifestData; legacy: boolean } {
+  const data = parseManifest(typeof json === "string" ? utf8.encode(json) : json);
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw new Error("Invalid MDZ manifest");
   }
@@ -1646,10 +1669,10 @@ function parseArchiveManifest(json: string): { data: MDZManifestData; legacy: bo
     data.mdz_version = data.mdx_version;
     delete data.mdx_version;
   }
-  if (typeof data.mdz_version !== "string" || !data.mdz_version.trim()) {
+  if (typeof data.mdz_version !== "string" || !versionPattern.test(data.mdz_version)) {
     throw new Error("Invalid or missing mdz_version");
   }
-  return { data, legacy };
+  return { data: data as unknown as MDZManifestData, legacy };
 }
 
 /**
@@ -2026,91 +2049,32 @@ export class MDZManifest {
   // Validation
   // --------------------------------------------------------------------------
 
-  /**
-   * Validates the manifest structure.
-   *
-   * Structural invariants enforced here that JSON Schema cannot express:
-   *
-   * 1. `content.locales.default` must be one of the tags in
-   *    `content.locales.available[]` — otherwise the default points
-   *    at a locale that doesn't exist.
-   * 2. `security.signature` (legacy v1.1 singular) and
-   *    `security.signatures` (v2.0 multi) are mutually exclusive —
-   *    writers must pick one to avoid ambiguity about which is
-   *    authoritative.
-   * 3. Signature chain: after the first entry, every
-   *    `security.signatures[i]` with `i > 0` must set
-   *    `prev_signature` so verifiers can detect insertion/removal of
-   *    middle entries.
-   *
-   * @returns Array of validation error messages (empty if valid)
-   */
+  /** Validate the serialized v2.0 schema and cross-field invariants. */
   validate(): string[] {
+    const { mdz_version, document, content, security } = this._data;
+    if (!versionPattern.test(mdz_version)) return ["Invalid or missing mdz_version"];
+
     const errors: string[] = [];
-
-    if (!this._data.mdz_version) {
-      errors.push("Missing required field: mdz_version");
-    }
-
-    if (!this._data.document) {
-      errors.push("Missing required field: document");
+    if (mdz_version.startsWith("2.")) {
+      // Use the wire representation so optional properties set to undefined
+      // are omitted in exactly the same way as on save.
+      errors.push(...manifestErrors(JSON.parse(this.toJSON())));
+      if (security?.signature && security.signatures) {
+        errors.push("security.signature and security.signatures are mutually exclusive");
+      }
+      const locales = content?.locales;
+      if (typeof locales?.default === "string" && Array.isArray(locales.available) &&
+          !locales.available.some(l => l?.tag?.toLowerCase?.() === locales.default.toLowerCase())) {
+        errors.push("content.locales.default " + locales.default + " is not one of available[].tag");
+      }
     } else {
-      const doc = this._data.document;
-      if (!doc.id) errors.push("Missing required document field: id");
-      if (!doc.title) errors.push("Missing required document field: title");
-      if (!doc.created) errors.push("Missing required document field: created");
-      if (!doc.modified) errors.push("Missing required document field: modified");
+      // v1.x archives use the original required document fields.
+      if (!document?.id || !document.title || !document.created || !document.modified) {
+        errors.push("Missing required document fields");
+      }
+      if (!validFilePath(content?.entry_point)) errors.push("Invalid content.entry_point");
     }
-
-    if (!this._data.content) {
-      errors.push("Missing required field: content");
-    } else {
-      if (!this._data.content.entry_point) {
-        errors.push("Missing required content field: entry_point");
-      }
-      // Invariant 1: locales.default must be in available[].tag
-      const locales = this._data.content.locales;
-      if (locales) {
-        const tags = locales.available.map((a) => a.tag);
-        if (!tags.includes(locales.default)) {
-          errors.push(
-            `content.locales.default "${locales.default}" is not one of ` +
-              `available[].tag: [${tags.join(", ")}]`,
-          );
-        }
-        // Also flag duplicate tags — ambiguous resolution.
-        const seen = new Set<string>();
-        for (const tag of tags) {
-          if (seen.has(tag)) {
-            errors.push(`content.locales.available has duplicate tag: "${tag}"`);
-          }
-          seen.add(tag);
-        }
-      }
-    }
-
-    // Invariants 2 & 3: signature policy
-    const sec = this._data.security;
-    if (sec) {
-      if (sec.signature && sec.signatures && sec.signatures.length > 0) {
-        errors.push(
-          "security.signature (v1.1 singular) and security.signatures[] " +
-            "(v2.0 multi) are mutually exclusive; set only one",
-        );
-      }
-      if (sec.signatures) {
-        for (let i = 1; i < sec.signatures.length; i++) {
-          if (!sec.signatures[i].prev_signature) {
-            errors.push(
-              `security.signatures[${i}] must set prev_signature (chain ` +
-                `verification requires every non-first entry to link to the ` +
-                `previous one)`,
-            );
-          }
-        }
-      }
-    }
-
+    if (content?.entry_point === "manifest.json") errors.push("Invalid content.entry_point");
     return errors;
   }
 
@@ -2153,15 +2117,11 @@ export class MDZManifest {
   resolveLocale(preferred: string[]): LocaleAvailable | null {
     const loc = this._data.content.locales;
     if (!loc) return null;
-    for (const pref of preferred) {
-      const match = loc.available.find((a) => a.tag === pref);
+    for (const tag of [...preferred, ...(loc.fallback ?? []), loc.default]) {
+      const match = loc.available.find(a => a.tag.toLowerCase() === tag.toLowerCase());
       if (match) return match;
     }
-    for (const fb of loc.fallback ?? []) {
-      const match = loc.available.find((a) => a.tag === fb);
-      if (match) return match;
-    }
-    return loc.available.find((a) => a.tag === loc.default) ?? null;
+    return null;
   }
 
   // ==========================================================================
@@ -2246,17 +2206,35 @@ export class MDZManifest {
           "still present. Delete it first to migrate to `signatures[]`.",
       );
     }
+    if (!this._data.security.signatures?.length && entry.prev_signature !== undefined) {
+      throw new Error("addSignature: the root cannot set prev_signature");
+    }
     if (!this._data.security.signatures) this._data.security.signatures = [];
     const existing = this._data.security.signatures;
     if (existing.length > 0 && !entry.prev_signature) {
       throw new Error(
         `addSignature: entry at index ${existing.length} requires ` +
-          `prev_signature (hash of the previous entry's signature) to ` +
+          `prev_signature (§16.3.1 digest of the previous entry) to ` +
           `preserve chain integrity.`,
       );
     }
     existing.push(entry);
     this.updateModified();
+  }
+
+  /** Check §16 chain links. This does not authenticate signers or signatures. */
+  async verifySignatureChain(): Promise<void> {
+    const entries = this._data.security?.signatures;
+    if (!entries) return;
+    if (this._data.security?.signature || !entries.length ||
+        entries[0].prev_signature !== undefined) {
+      throw new Error("Invalid signature chain root");
+    }
+    for (let i = 1; i < entries.length; i++) {
+      if (entries[i].prev_signature !== await sigChainPrevHashV2(entries[i - 1])) {
+        throw new Error("Invalid prev_signature at index " + i);
+      }
+    }
   }
 
   // ==========================================================================
@@ -2298,7 +2276,7 @@ export interface CreateDocumentOptions {
 export interface SaveOptions {
   /** Compression level (0-9, default: 6) */
   compressionLevel?: number;
-  /** Whether to include checksums */
+  /** Add a SHA-256 document.content_id if absent. Existing digests retain their algorithm on edits. */
   includeChecksums?: boolean;
 }
 
@@ -2345,6 +2323,18 @@ export class MDZDocument {
   private _annotations: Annotation[];
   // Remember the input state even after the caller edits the normalized model.
   private _protectedLegacy = false;
+  private _sourceManifest?: Record<string, unknown>;
+  private _contentSource?: { markdown: string; id?: string; protected: boolean };
+
+  private contentState() {
+    const { document, security } = this._manifest.toObject();
+    return {
+      markdown: this._content,
+      id: document.content_id,
+      protected: Boolean(security?.signature || security?.signatures?.length ||
+        security?.integrity?.manifest_checksum || this._assets.has("security/signatures.json")),
+    };
+  }
 
   /**
    * Creates a new MDZDocument instance.
@@ -2432,27 +2422,51 @@ export class MDZDocument {
 
     // Load the ZIP archive
     const zip = new JSZip();
+    // JSZip ordinarily replaces repeated ZIP entries. Reject ambiguous names
+    // before they can overwrite a previous file, including normalized aliases.
+    zip.files = new Proxy(zip.files, {
+      set(files, name, file) {
+        if (Object.prototype.hasOwnProperty.call(files, name)) {
+          throw new Error("Duplicate ZIP path: " + String(name));
+        }
+        return Reflect.set(files, name, file);
+      },
+    });
     const blob = typeof Blob !== "undefined" && data instanceof Blob ? data : undefined;
     await zip.loadAsync(blob ? await blob.arrayBuffer() : data);
+
+    zip.forEach((path, file) => {
+      if (!validArchivePath(path) ||
+          (file.unsafeOriginalName !== undefined && file.unsafeOriginalName !== path)) {
+        throw new Error("Unsafe ZIP path: " + (file.unsafeOriginalName ?? path));
+      }
+    });
 
     // Read and parse manifest
     const manifestFile = zip.file("manifest.json");
     if (!manifestFile) {
       throw new Error("Invalid MDZ file: missing manifest.json");
     }
-    const manifestText = await manifestFile.async("text");
-    const parsed = parseArchiveManifest(manifestText);
+    const manifestBytes = await manifestFile.async("uint8array");
+    const parsed = parseArchiveManifest(manifestBytes);
     doc._manifest = MDZManifest.fromObject(parsed.data);
+    if (parsed.legacy) doc._sourceManifest = JSON.parse(new TextDecoder().decode(manifestBytes));
     let legacy = parsed.legacy || blob?.type === "application/vnd.mdx-container+zip" ||
       (typeof File !== "undefined" && data instanceof File && /\.mdx$/i.test(data.name));
 
     // Read main content
-    const entryPoint = doc._manifest.entryPoint;
+    const entryPoint = parsed.data.content?.entry_point;
+    if (!entryPoint) throw new Error("Invalid MDZ file: missing content.entry_point");
     const contentFile = zip.file(entryPoint);
     if (!contentFile) {
       throw new Error(`Invalid MDZ file: missing ${entryPoint}`);
     }
-    doc._content = await contentFile.async("text");
+    doc._content = markdownDecoder.decode(await contentFile.async("uint8array"));
+    for (const { path } of contentFiles(parsed.data)) {
+      if (!validFilePath(path) || path === "manifest.json" || !zip.file(path)) {
+        throw new Error("Invalid or missing content entry point: " + path);
+      }
+    }
 
     // Load all other files as assets
     const promises: Promise<void>[] = [];
@@ -2469,6 +2483,11 @@ export class MDZDocument {
     });
 
     await Promise.all(promises);
+    if (parsed.data.mdz_version.startsWith("2.")) {
+      const members = Object.keys(zip.files).map(name => ({ name, size: 0 }));
+      const errors = archiveErrors(parsed.data, members, false);
+      if (errors.length) throw new Error(errors.join(", "));
+    }
 
     // Load version history if present
     const versionsFile = zip.file("history/versions.json");
@@ -2502,11 +2521,8 @@ export class MDZDocument {
       }
     }
 
-    const security = parsed.data.security;
-    doc._protectedLegacy = legacy && Boolean(
-      security?.signature || security?.signatures?.length ||
-      security?.integrity?.manifest_checksum || zip.file("security/signatures.json")
-    );
+    doc._contentSource = doc.contentState();
+    doc._protectedLegacy = legacy && doc._contentSource.protected;
     return doc;
   }
 
@@ -2602,6 +2618,35 @@ export class MDZDocument {
     return this._content;
   }
 
+  /** Store the Markdown for a locale, variant or local transclusion. */
+  setContentEntry(path: string, markdown: string): void {
+    if (!validFilePath(path) || path === "manifest.json" || /^(assets|security|history|annotations|styles)\//.test(path)) {
+      throw new Error("Invalid content path: " + path);
+    }
+    if (path === this._manifest.entryPoint) this.setContent(markdown);
+    else this._assets.set(path, utf8.encode(markdown));
+  }
+
+  private contentAt(path: string): string {
+    if (path === this._manifest.entryPoint) return this._content;
+    const data = this._assets.get(path);
+    if (!data) throw new Error("Missing content entry: " + path);
+    return markdownDecoder.decode(data);
+  }
+
+  /** Resolve viewer preferences, then the declared fallback and default. */
+  getLocalizedContent(preferred: string[] = []): string {
+    const locale = this._manifest.resolveLocale(preferred);
+    if (!locale && this._manifest.toObject().content.locales) throw new Error("Invalid locale default");
+    return this.contentAt(locale?.entry_point ?? this._manifest.entryPoint);
+  }
+
+  getVariantContent(id: string): string {
+    const variant = this._manifest.toObject().content.variants?.find(v => v.id === id);
+    if (!variant) throw new Error("Unknown variant: " + id);
+    return this.contentAt(variant.entry_point);
+  }
+
   // --------------------------------------------------------------------------
   // Asset Management
   // --------------------------------------------------------------------------
@@ -2630,19 +2675,18 @@ export class MDZDocument {
     filename: string,
     options: AddAssetOptions = {}
   ): Promise<string> {
-    const uint8Data = data instanceof ArrayBuffer ? new Uint8Array(data) : data;
+    const uint8Data = new Uint8Array(data);
+    const requested = options.category || getAssetCategory(filename) || AssetCategory.OTHER;
+    const category = requested === AssetCategory.SCRIPTS ? AssetCategory.OTHER : requested;
+    const prefix = category === AssetCategory.STYLES ? "styles" : "assets/" + category;
+    const internalPath = prefix + "/" + (options.targetName || filename);
+    if (!validFilePath(internalPath)) throw new Error("Invalid asset path: " + internalPath);
 
-    // Determine category
-    const category = options.category || getAssetCategory(filename) || AssetCategory.OTHER;
-
-    // Build internal path
-    const targetName = options.targetName || filename;
-    const internalPath = `assets/${category}/${sanitizePath(targetName)}`;
-
-    // Store the asset data
-    this._assets.set(internalPath, uint8Data);
-
-    // Compute checksum
+    // Styles have their own top-level directory and manifest configuration.
+    if (category === AssetCategory.STYLES) {
+      this._assets.set(internalPath, uint8Data);
+      return internalPath;
+    }
     const checksum = await computeChecksum(uint8Data);
 
     // Build metadata
@@ -2650,7 +2694,7 @@ export class MDZDocument {
       path: internalPath,
       mime_type: getMimeType(filename),
       size_bytes: uint8Data.length,
-      checksum: checksum || undefined,
+      content_hash: checksum,
     };
 
     // Add category-specific metadata
@@ -2663,7 +2707,8 @@ export class MDZDocument {
     // Add any additional metadata from options
     for (const [key, value] of Object.entries(options)) {
       if (
-        !["targetName", "altText", "title", "credit", "category", "description"].includes(
+        !["targetName", "altText", "title", "credit", "category", "description",
+          "content_hash", "checksum", "path", "size_bytes", "__proto__", "constructor", "prototype"].includes(
           key
         ) &&
         value !== undefined
@@ -2677,7 +2722,12 @@ export class MDZDocument {
     }
 
     // Add to manifest
-    this._manifest.addAsset(metadata, category);
+    if (!this._manifest.updateAsset(internalPath, metadata)) {
+      this._manifest.addAsset(metadata, category);
+    } else {
+      delete this._manifest.findAsset(internalPath)!.checksum;
+    }
+    this._assets.set(internalPath, uint8Data);
 
     return internalPath;
   }
@@ -2856,7 +2906,7 @@ export class MDZDocument {
    */
   listAssets(category?: AssetCategory): string[] {
     if (category) {
-      const prefix = `assets/${category}/`;
+      const prefix = category === AssetCategory.STYLES ? "styles/" : `assets/${category}/`;
       return Array.from(this._assets.keys()).filter((p) => p.startsWith(prefix));
     }
     return Array.from(this._assets.keys());
@@ -2879,9 +2929,52 @@ export class MDZDocument {
    * @returns True if the asset was removed
    */
   removeAsset(path: string): boolean {
-    // Note: This removes the data but doesn't update the manifest
-    // A more complete implementation would also update the manifest
-    return this._assets.delete(path);
+    if (!this._assets.delete(path)) return false;
+    for (const assets of Object.values(this._manifest.toObject().assets ?? {})) {
+      if (!Array.isArray(assets)) continue;
+      const index = assets.findIndex(asset => asset.path === path);
+      if (index >= 0) assets.splice(index, 1);
+    }
+    return true;
+  }
+
+  /** Verify §9 SHA-256, SHA-512 and BLAKE3 hashes over the uncompressed bytes. */
+  async verifyIntegrity(): Promise<void> {
+    await this.verifyContents(this._content);
+  }
+
+  private async verifyContents(markdown: string): Promise<void> {
+    const manifest = this._manifest.toObject();
+    const integrity = manifest.security?.integrity;
+    if (integrity?.manifest_checksum !== undefined) {
+      const { manifest_checksum, ...rest } = integrity;
+      if (rest.algorithm && !manifest_checksum.startsWith(rest.algorithm + ":")) {
+        throw new Error("Inconsistent manifest checksum algorithm");
+      }
+      const source = this._sourceManifest ?? manifest;
+      await verifyHash("manifest.json", manifestChecksumBytes({ ...source }), manifest_checksum);
+    }
+    if (manifest.document.content_id !== undefined) {
+      await verifyHash(this._manifest.entryPoint, utf8.encode(markdown), manifest.document.content_id);
+    }
+    for (const { asset } of assetFiles(manifest)) {
+      const bytes = this._assets.get(asset.path);
+      if (!bytes) throw new Error("Missing asset: " + asset.path);
+      if (asset.size_bytes !== undefined && bytes.length !== asset.size_bytes) {
+        throw new Error("Incorrect size_bytes for " + asset.path);
+      }
+      if (asset.content_hash && asset.checksum && asset.content_hash !== asset.checksum) {
+        throw new Error("Conflicting asset hashes for " + asset.path);
+      }
+      const hash = asset.content_hash ?? asset.checksum;
+      if (hash !== undefined) await verifyHash(asset.path, bytes, hash);
+    }
+    for (const [path, bytes] of this._assets) {
+      if (!path.startsWith("assets/by-hash/")) continue;
+      const hash = byHashDigest(path);
+      if (!hash) throw new Error("Invalid content-addressed asset: " + path);
+      await verifyHash(path, bytes, hash);
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -3186,44 +3279,67 @@ export class MDZDocument {
       throw new Error(`Invalid manifest: ${errors.join(", ")}`);
     }
 
-    const zip = new JSZip();
-
-    // Add manifest
-    zip.file("manifest.json", this._manifest.toJSON());
-
-    // Add main content
-    zip.file(this._manifest.entryPoint, this._content);
-
-    // Add all assets
-    for (const [path, data] of this._assets.entries()) {
-      zip.file(path, data);
+    await this._manifest.verifySignatureChain();
+    const source = this._contentSource;
+    const current = this.contentState();
+    const edited = source && source.markdown !== current.markdown;
+    if (edited && source.protected) {
+      throw new Error("Cannot edit the content of a protected archive");
+    }
+    // Only refresh an inherited digest after checking the original bytes.
+    // A caller-supplied digest must match the current content as given.
+    const refresh = edited && source.id !== undefined && source.id === current.id;
+    const add = options.includeChecksums && current.id === undefined;
+    if ((refresh || add) && current.protected) {
+      throw new Error("Cannot change checksums on a protected manifest");
+    }
+    await this.verifyContents(refresh ? source.markdown : current.markdown);
+    const content = utf8.encode(current.markdown);
+    // Stage the new digest until every archive check and compression succeed.
+    const manifest = { ...this._manifest.toObject() };
+    if (refresh || add) {
+      current.id = await computeChecksum(content, current.id?.split(":")[0]);
+      manifest.document = { ...manifest.document, content_id: current.id };
     }
 
-    // Add version history
+    const files = new Map(this._assets);
     if (this._versions.length > 0) {
       const versionsData: VersionHistory = {
         schema_version: "1.0.0",
         current_version: this._manifest.version,
         versions: this._versions,
       };
-      zip.file("history/versions.json", JSON.stringify(versionsData, null, 2));
+      files.set("history/versions.json", utf8.encode(JSON.stringify(versionsData, null, 2)));
     }
-
-    // Add annotations
-    if (this._annotations.length > 0) {
+    const annotationsPath = "annotations/annotations.json";
+    if (this._annotations.length > 0 || files.has(annotationsPath)) {
       const annotationsData: AnnotationsFile = {
         schema_version: "1.0.0",
         "@context": "http://www.w3.org/ns/anno.jsonld",
         annotations: this._annotations,
       };
-      zip.file(
-        "annotations/annotations.json",
-        JSON.stringify(annotationsData, null, 2)
-      );
+      files.set(annotationsPath, utf8.encode(JSON.stringify(annotationsData, null, 2)));
+    }
+
+    // §10.2 orders local headers, including nested Markdown entries. JSZip
+    // would otherwise insert parent directory records before those entries.
+    const zip = new JSZip();
+    if (files.has(this._manifest.entryPoint)) throw new Error("Duplicate primary entry point");
+    files.set(this._manifest.entryPoint, content);
+    files.set("manifest.json", utf8.encode(JSON.stringify(manifest, null, 2)));
+    const members = orderedMembers(manifest, [...files].map(([name, bytes]) => ({
+      name, size: bytes.length, bytes,
+    })));
+    const violations = archiveErrors(manifest, members);
+    if (violations.length) throw new Error(violations.join(", "));
+    // Keep integer-like root filenames in the specified local header order.
+    zip.files = new Proxy(zip.files, { ownKeys: () => members.map(member => member.name) });
+    for (const { name, bytes } of members) {
+      zip.file(name, bytes, { createFolders: false });
     }
 
     // Generate the ZIP file
-    return await zip.generateAsync({
+    const result = await zip.generateAsync({
       type: "blob",
       compression: "DEFLATE",
       compressionOptions: {
@@ -3231,6 +3347,9 @@ export class MDZDocument {
       },
       mimeType: MDZ_MIME_TYPE,
     });
+    if (refresh || add) this._manifest.toObject().document.content_id = current.id;
+    this._contentSource = current;
+    return result;
   }
 
   /**
@@ -3299,6 +3418,8 @@ export class MDZDocument {
       JSON.parse(JSON.stringify(this._manifest.toObject()))
     );
     doc._protectedLegacy = this._protectedLegacy;
+    doc._sourceManifest = this._sourceManifest;
+    doc._contentSource = this._contentSource;
     doc._content = this._content;
     doc._assets = new Map(this._assets);
     doc._versions = JSON.parse(JSON.stringify(this._versions));

@@ -78,6 +78,12 @@ describe("runVariantFlow", () => {
     // Variants are now in the asset store.
     expect(store.get("assets/images/diagram.1600w.webp")?.mimeType).toBe("image/webp");
     expect(store.get("assets/images/diagram.1600w.avif")?.mimeType).toBe("image/avif");
+    const images = store.manifestProjection().images;
+    expect(images).toHaveLength(1);
+    expect(images[0].variants).toHaveLength(2);
+    expect(images[0].variants?.[0]).toMatchObject({
+      path: "assets/images/diagram.1600w.webp", width: 1600, height: 900, size_bytes: 3,
+    });
   });
 
   it("surfaces sharp-not-installed cleanly", async () => {

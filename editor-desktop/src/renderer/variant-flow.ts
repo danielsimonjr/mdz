@@ -132,7 +132,9 @@ export async function runVariantFlow(
   let written = 0;
   for (const v of result.variants) {
     const ext = v.variantPath.endsWith(".webp") ? "webp" : "avif";
-    await store.addAt(v.variantPath, v.bytes, MIME_BY_FORMAT[ext]);
+    const sourcePath = plan.find(item => item.variantPath === v.variantPath)?.sourcePath;
+    if (!sourcePath) throw new Error("Encoder returned an unplanned variant");
+    await store.addAt(v.variantPath, v.bytes, MIME_BY_FORMAT[ext], { sourcePath, width: v.width, height: v.height });
     written++;
   }
 

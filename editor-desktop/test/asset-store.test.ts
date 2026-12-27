@@ -183,6 +183,26 @@ describe("AssetStore.manifestProjection", () => {
     ]);
   });
 
+  it("retains localized and variant metadata, updating nested hashes once", async () => {
+    const store = new AssetStore(fakeHasher);
+    const source = await store.add("image.png", enc.encode("abc"));
+    const variant = await store.add("small.png", enc.encode("ab"));
+    const translation = await store.add("fr.png", enc.encode("text"));
+    const locales = [{ tag: "fr", path: translation.path }];
+    const previous = { images: [{
+      path: source.path, alt_text: "Photo", checksum: "stale", locales,
+      variants: [{ path: variant.path, width: 300, content_hash: "stale" }],
+    }] };
+    const projection = store.manifestProjection(previous);
+    expect(projection.images).toHaveLength(1);
+    expect(projection.images[0]).toMatchObject({
+      path: source.path, alt_text: "Photo", content_hash: source.contentHash, locales,
+      variants: [{ path: variant.path, width: 300, content_hash: variant.contentHash }],
+    });
+    expect(projection.images[0]).not.toHaveProperty("checksum");
+    expect(previous.images[0].checksum).toBe("stale");
+  });
+
   it("omits empty categories", async () => {
     const store = new AssetStore(fakeHasher);
     await store.add("fig.png", enc.encode("x"));

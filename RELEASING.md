@@ -1,5 +1,10 @@
 # Releasing
 
+Specification approval and package publication have separate schedules.
+For format releases use the [v2.0 checklist](spec/RELEASE-v2.0.md).
+For package releases include `@mdz-format/validation` before dependents
+that require it and verify the published tarball contains schemas and profiles.
+
 This monorepo uses [changesets](https://github.com/changesets/changesets) for
 per-package versioning, CHANGELOG.md generation, and tagging. Per-package
 versioning is intentional: the workspace contains heterogeneous artifacts

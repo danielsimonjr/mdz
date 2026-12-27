@@ -1,0 +1,56 @@
+{
+  "name": "@mdz-format/validation",
+  "version": "0.1.0",
+  "description": "Portable manifest, profile and archive validation for MDZ",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./validation.d.ts",
+      "default": "./validation.js"
+    },
+    "./archive": {
+      "types": "./archive.d.ts",
+      "default": "./archive.js"
+    },
+    "./profiles": {
+      "types": "./profiles.d.ts",
+      "default": "./profiles.js"
+    },
+    "./legacy": {
+      "types": "./legacy.d.ts",
+      "default": "./legacy.js"
+    },
+    "./history": {
+      "types": "./history.d.ts",
+      "default": "./history.js"
+    }
+  },
+  "files": [
+    "archive.js",
+    "archive.d.ts",
+    "validation.js",
+    "validation.d.ts",
+    "manifest-v2.schema.json",
+    "profile.schema.json",
+    "profiles/*.json",
+    "profiles.js",
+    "profiles.d.ts",
+    "legacy.js",
+    "legacy.d.ts",
+    "manifest.schema.json",
+    "history.js",
+    "history.d.ts"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@cfworker/json-schema": "4.2.0",
+    "@noble/hashes": "2.2.0",
+    "canonicalize": "5.1.0"
+  },
+  "scripts": {
+    "test": "bun test ../tests/v2.0/validation.test.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

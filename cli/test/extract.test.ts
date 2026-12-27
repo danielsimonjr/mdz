@@ -114,3 +114,27 @@ test('isInsideOutputDir true for nested path', () => {
         true,
     );
 });
+
+test('extraction rejects noncanonical ZIP paths', () => {
+    for (const name of ['a\\b', 'x//y', './a', 'x/.', 'x. ', 'a*', 'a\u0085b', 'a'.repeat(256)]) {
+        assert.notEqual(validateEntryName(name), null, name);
+    }
+});
+
+test('force extraction avoids writing through existing linked targets', async () => {
+    const fs = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const dir = fs.mkdtempSync(path.join(tmpdir(), 'mdz-extract-'));
+    try {
+        const out = path.join(dir, 'out');
+        fs.mkdirSync(out);
+        fs.writeFileSync(path.join(dir, 'original'), 'outside');
+        fs.linkSync(path.join(dir, 'original'), path.join(out, 'file'));
+        fs.symlinkSync(dir, path.join(out, 'link'), 'junction');
+        assert.equal(isInsideOutputDir('file', out), false);
+        assert.equal(isInsideOutputDir('link/child', out), false);
+        assert.equal(isInsideOutputDir('regular/path', out), true);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

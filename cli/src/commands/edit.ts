@@ -5,7 +5,9 @@
 import { marked } from 'marked';
 import { createRequire } from 'node:module';
 import fs from 'fs';
-import { requireEditable } from '../lib/archive-output.js';
+import { archiveBytes, requireEditable } from '../lib/archive-output.js';
+import { digestHex, parseManifest } from '@mdz-format/validation/archive';
+import { verifyDigests } from './verify.js';
 import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import chalk from 'chalk';
@@ -21,7 +23,15 @@ import crypto from 'crypto';
 // renderer is optional and its ESM/CJS interop is what the try/catch absorbs.
 const requireOptional = createRequire(import.meta.url);
 
-class MDZEditor {
+// A new digest may only replace a valid one. Also check the edited archive
+// before writing in case another declaration pins the primary file.
+function checkDigests(manifest, bytes: Buffer, entries: AdmZip.IZipEntry[]) {
+    const report = { passes: [], warnings: [], failures: [] };
+    verifyDigests(manifest, bytes, entries, report);
+    if (report.failures.length) throw new Error(report.failures.join('; '));
+}
+
+export class MDZEditor {
 
   modified: any;
 
@@ -54,14 +64,23 @@ class MDZEditor {
             if (!manifestEntry) {
                 throw new Error('Invalid MDZ file: missing manifest.json');
             }
-            const raw = JSON.parse(manifestEntry.getData().toString('utf8'));
+            const manifestBytes = manifestEntry.getData();
+            const raw = parseManifest(manifestBytes);
             this.manifest = canonicalManifest(raw);
             requireEditable(this.filePath, raw);
+            const security = this.manifest.security;
+            if (this.zip.getEntry('security/signatures.json') || security?.signature ||
+                security?.signatures?.length || security?.integrity?.manifest_checksum) {
+                throw new Error('Editing could invalidate a signature or manifest checksum. Reissue the document in its authoring tool.');
+            }
+
+            checkDigests(this.manifest, manifestBytes, entries);
 
             // Load content
             const entryPoint = this.manifest.content?.entry_point || 'document.md';
             const contentEntry = entries.find(e => e.entryName === entryPoint);
-            this.content = contentEntry ? contentEntry.getData().toString('utf8') : '';
+            if (!contentEntry) throw new Error(`Missing entry_point: ${entryPoint}`);
+            this.content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(contentEntry.getData());
 
             spinner.succeed(chalk.green('MDZ file loaded'));
             return true;
@@ -211,7 +230,7 @@ class MDZEditor {
         } else if (editAction === 'external') {
             console.log(chalk.yellow('\nTo edit in external editor:'));
             console.log('1. Run: mdz extract ' + path.basename(this.filePath));
-            console.log('2. Edit the document.md file');
+            console.log(`2. Edit the ${this.manifest.content?.entry_point || 'document.md'} file`);
             console.log('3. Repackage using: mdz create\n');
         }
     }
@@ -314,6 +333,10 @@ class MDZEditor {
                 const category = categories[ext] || 'other';
                 const assetPath = `assets/${category}/${path.basename(filePath)}`;
 
+                if (this.zip.getEntry(assetPath)) {
+                    console.log(chalk.red(`Asset already exists: ${assetPath}`));
+                    return;
+                }
                 const data = fs.readFileSync(filePath);
                 this.zip.addFile(assetPath, data);
 
@@ -324,7 +347,7 @@ class MDZEditor {
                     path: assetPath,
                     mime_type: getMimeType(ext),
                     size_bytes: data.length,
-                    checksum: `sha256:${crypto.createHash('sha256').update(data).digest('hex')}`
+                    content_hash: `sha256:${crypto.createHash('sha256').update(data).digest('hex')}`
                 });
 
                 this.modified = true;
@@ -356,7 +379,7 @@ class MDZEditor {
             if (!this.manifest.history) {
                 this.manifest.history = {
                     enabled: true,
-                    versions_file: 'history/versions.json',
+                    ...(this.zip.getEntry('history/versions.json') && { versions_file: 'history/versions.json' }),
                     snapshots_directory: 'history/snapshots'
                 };
             } else {
@@ -423,20 +446,23 @@ class MDZEditor {
         const spinner = ora('Saving MDZ file...').start();
 
         try {
-            // Update modified timestamp
-            if (this.manifest.document) {
-                this.manifest.document.modified = new Date().toISOString();
-            }
-
-            // Update manifest in zip
-            this.zip.updateFile('manifest.json', Buffer.from(JSON.stringify(this.manifest, null, 2)));
-
-            // Update content
+            const content = Buffer.from(this.content, 'utf8');
             const entryPoint = this.manifest.content?.entry_point || 'document.md';
-            this.zip.updateFile(entryPoint, Buffer.from(this.content, 'utf8'));
+            const document = this.manifest.document;
+            if (document) {
+                document.modified = new Date().toISOString();
+                if (document.content_id) {
+                    const algorithm = document.content_id.split(':')[0];
+                    document.content_id = algorithm + ':' + digestHex(algorithm, content);
+                }
+            }
+            const bytes = Buffer.from(JSON.stringify(this.manifest, null, 2));
+            this.zip.updateFile('manifest.json', bytes);
+            this.zip.updateFile(entryPoint, content);
+            checkDigests(this.manifest, bytes, this.zip.getEntries());
 
             // Write file
-            this.zip.writeZip(this.filePath);
+            fs.writeFileSync(this.filePath, archiveBytes(this.zip));
 
             this.modified = false;
             spinner.succeed(chalk.green('Changes saved!'));

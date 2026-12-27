@@ -24,7 +24,7 @@ Implementations covered:
 | ID | Path | Role |
 |---|---|---|
 | **TS** | `implementations/typescript/mdz_format.ts` | Reference TypeScript writer + reader |
-| **PY** | `implementations/python/mdz_format.py` | Reference Python writer + reader |
+| **PY** | `implementations/python/mdz_format.py` | Python example writers and directive parser |
 | **RS** | `bindings/rust/` | Rust binding (read + verify; no writer) |
 | **VW** | `packages/mdz-viewer/` | `<mdz-viewer>` web component (read-only viewer) |
 | **HV** | `packages/mdz-viewer-hosted/` | Cloudflare Worker hosting `<mdz-viewer>` |
@@ -45,28 +45,28 @@ Implementations covered:
 | `document.authors[]` | SHOULD | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `document.license` | SHOULD | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `document.content_id` | optional | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `document.profiles[]` | optional | ✅ | ✅ | 🟡 read | ✅ | ✅ | ✅ |
+| `document.profile` | optional | ✅ | ✅ | 🟡 read | ✅ | ✅ | ✅ |
 | `document.derived_from[]` | optional | ✅ | ✅ | 🟡 read | ✅ | ✅ | ✅ |
 | `content.entry_point` | MUST | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `content.locales` | optional | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `assets.<category>[]` | optional | ✅ | ✅ | 🟡 read | ✅ | ✅ | ✅ |
-| `kernels.<lang>` | optional | ✅ | ✅ | 🟡 read | ✅ | ✅ | ✅ Pyodide |
-| `security.signatures[]` | optional | ✅ | ✅ | ✅ verify | 🟡 surface only | ✅ | 🟡 read only |
-| `security.integrity.manifest_checksum` | SHOULD | ✅ | ✅ | ✅ verify | ✅ verify | ✅ verify | ✅ |
-| `assets.<category>[].content_hash` (per-asset) | SHOULD | ✅ writes | ✅ writes | ✅ verify | 🟡 surface | ✅ verify Phase 4.6.9 | ✅ writes |
+| `interactivity.kernels[]` | optional | ✅ | ✅ | 🟡 read | ✅ | ✅ | ✅ Pyodide |
+| `security.signatures[]` | optional | 🟡 chain | 🟡 example | 🟡 chain | 🟡 unverified | 🟡 chain | 🟡 preserves protected archives |
+| `security.integrity.manifest_checksum` | optional | ✅ verify | 🟡 example | ✅ verify | ✅ verify | ✅ verify | 🟡 edit guard |
+| `assets.<category>[].content_hash` (per-asset) | SHOULD | ✅ writes | ✅ writes | ✅ verify | ✅ verify | ✅ verify | ✅ writes |
 | `history.snapshots` (delta-snapshots-v1) | optional | 🟡 read | 🟡 read | 🟡 read | ✅ read | ✅ read+write | ✅ read |
 
 🟡 caveats:
 
 - RS reads + types these fields but doesn't expose them through
   the type-safe API surface; they're available via `Manifest::extra`.
-- VW surfaces signatures (renders trust badges) but doesn't
-  cryptographically verify them in the browser.
+- Chain checks confirm §16.3.1 links. Archive signature values and signer
+  identity remain unverified. The viewer labels declarations accordingly.
 - ED supports [detached annotation signatures](../spec/annotations.md).
   It does not issue an archive-wide signature or establish signer identity.
 - For the read-only Go, Swift and Kotlin APIs see [reader coverage](../bindings/README.md).
 
-## Directives (spec §6 + `spec/grammar/mdz-directives.abnf`)
+## Directives (spec §§4, 11–12 + `spec/grammar/mdz-directives.abnf`)
 
 | Directive | TS | PY | VW | ED |
 |---|---|---|---|---|
@@ -88,19 +88,19 @@ Implementations covered:
 | `::note`, `::details`, `::toc` | ✅ | ✅ | ✅ | — (manual) |
 | `:::container{}` blocks | ✅ | ✅ | ✅ | — |
 
-## Integrity hash algorithms (spec §16)
+## Integrity hash algorithms (spec §9)
 
 | Algorithm | TS | PY | RS | VW | CLI | ED |
 |---|---|---|---|---|---|---|
 | `sha256` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `sha512` | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ |
-| `blake3` | ✅ | ✅ | ✅ Phase 4.6.8 | ❌ | ❌ | ❌ |
+| `sha512` | ✅ | — | ✅ | ✅ | ✅ | 🟡 |
+| `blake3` | ✅ | — | ✅ | ✅ | ✅ | 🟡 |
 
-🟡 VW: sha512 implemented but the front-end Web Crypto API
-prefers sha256 for performance; sha512 only triggers when the
-manifest declares it explicitly.
+The Python generators use SHA-256. The editor writes SHA-256 by default.
+See the [known-answer vector](../spec/integrity-vectors.json) for the
+precise checksum inputs.
 
-## EPUB round-trip (spec §12 / Phase 2.4)
+## EPUB round-trip (Phase 2.4)
 
 | Direction | CLI | Notes |
 |---|---|---|
@@ -108,11 +108,11 @@ manifest declares it explicitly.
 | EPUB → MDZ (`mdz import-epub`) | ✅ | turndown-based, symmetric with export side; refuses DRM-encrypted EPUBs (`META-INF/encryption.xml`) |
 | Round-trip MDZ → EPUB → MDZ | ✅ | 15 vitest cases; preserves declared values + labeled-directive identity |
 
-## Locale support (spec §6.4 + 9)
+## Locale support (spec §8)
 
 | Feature | TS | PY | VW | ED |
 |---|---|---|---|---|
-| `manifest.content.locales[]` enumeration | ✅ | ✅ | ✅ | ✅ |
+| `manifest.content.locales.available[]` enumeration | ✅ | ✅ | ✅ | ✅ |
 | Multiple locale files (`document.<lang>.md`) | ✅ | ✅ | ✅ | ✅ |
 | BCP-47 subtag fallback | — | — | ✅ | ✅ |
 | Localized labeled-directive prefixes | — | — | ✅ 8 langs | ✅ |
@@ -133,21 +133,19 @@ manifest declares it explicitly.
 | Compare-versions diff UI | — | — | — | — | — | ✅ |
 | Conformance fixtures | — | — | — | — | ✅ 5 fixtures | — |
 
-## Accessibility (spec §11 + Phase 3.3)
+## Accessibility (spec §14 + Phase 3.3)
 
 | Capability | TS | PY | VW | CLI | ED |
 |---|---|---|---|---|---|
-| WCAG structural rules: image-alt / heading-order / link-name / document-language | — | ✅ runner | — | ✅ `cli/src/lib/a11y.js` | ✅ live scan |
+| WCAG structural rules: image-alt / heading-order / link-name / document-language | — | ✅ runner | — | ✅ `cli/src/lib/a11y.ts` | ✅ live scan |
 | Compliance-report sidecar JSON (`<archive>.a11y.json`) | — | — | — | ✅ `--a11y-report` Phase 3.3 | — |
 | axe-core + Playwright runner (browser rules: contrast / labels / landmarks / button-name / link-name) | — | — | 🟡 7 fixtures | — | — |
 
-🟡 The axe-core runner at `tests/accessibility/run_axe.js` is opt-in
-(requires `npm install playwright axe-core` + `npx playwright install
-chromium`). Initial fixture pack of 7 covers WCAG 1.4.3 / 1.3.1 /
-4.1.2 / 1.1.1 / 2.4.4. CI promotion happens when the pack reaches a
-count that justifies the ~150 MB Playwright install on every push.
+CI runs the HTML controls and real viewer cases with Chromium and axe.
+See [accessibility tests](../tests/accessibility/README.md) for coverage
+and local instructions. These automated checks cover a subset of WCAG.
 
-## Annotations (spec §11.4 + Phase 2.3b.4)
+## Annotations (spec §6 + Phase 2.3b.4)
 
 | Capability | TS | PY | VW | ED | CLI |
 |---|---|---|---|---|---|
@@ -175,17 +173,20 @@ See the [desktop test instructions](../editor-desktop/README.md#desktop-end-to-e
 for Linux and Xvfb. This coverage applies to the built editor on Linux.
 Windows and macOS installer builds do not establish UI test coverage.
 
-## Profiles (spec §7)
+## Profiles (spec §13)
 
-| Profile | Validator | Notes |
-|---|---|---|
-| `mdz-core-v1` | TS, CLI `validate --profile` | 6 required fields, no required extensions |
-| `mdz-advanced-v1` | TS, CLI | Strict superset: 8 required fields, 17 validation rules, JCS canonicalisation, signatures required |
-| `scientific-paper-v1` | TS, CLI | IMRaD structure + CSL-JSON bibliography + DID/ORCID authorship |
-| `api-reference-v1` | TS, CLI | Required Endpoints section, semver `document.version`, code-language tags |
+The CLI resolves the four built-in IDs offline. It checks required and
+recommended fields, required and forbidden extensions and the presence
+of required files. It warns when a profile has additional rules.
 
-Example archive at `examples/scientific-paper/source/`
-demonstrates the `scientific-paper-v1` profile.
+| Profile | Additional review |
+|---|---|
+| `mdz-core-v1` | Check the underlying archive and schema. |
+| `mdz-advanced-v1` | Verify digests, chain links, signing policy and provenance. |
+| `scientific-paper-v1` | Review sections, bibliography, identifiers, accessibility and signatures. |
+| `api-reference-v1` | Check section structure, SemVer, endpoint tables and code languages. |
+
+The [paper template](../examples/scientific-paper/README.md) is unsigned.
 
 ## Cross-impl parity tests
 

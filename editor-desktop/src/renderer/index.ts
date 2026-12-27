@@ -342,21 +342,26 @@ function setPickersEnabled(enabled: boolean): void {
  * through IPC.
  */
 const localeFileText = new Map<string, string>();
+const editedLocaleFiles = new Set<string>();
 
 function loadLocaleState(entries: ReadonlyMap<string, Uint8Array>): void {
   localeFileText.clear();
+  editedLocaleFiles.clear();
   if (!session) return;
   for (const entry of enumerateLocales(session.manifest)) {
     const bytes = entries.get(entry.path);
-    if (bytes) localeFileText.set(entry.language, new TextDecoder().decode(bytes));
+    if (bytes) localeFileText.set(entry.path, new TextDecoder().decode(bytes));
   }
 }
 
 function openLocaleModal(): void {
   if (!pane || !session) return;
   const localeEntries = enumerateLocales(session.manifest);
-  const primary = localeEntries.find((e) => e.primary) ?? localeEntries[0];
-  const hasSiblings = localeEntries.length >= 2;
+  // The source pane edits content.entry_point. A bundle's default locale
+  // may identify another file, and several tags may share the same file.
+  const mainPath = (session.manifest.content as { entry_point?: string })?.entry_point ?? "document.md";
+  const primary = localeEntries.find(e => e.path === mainPath);
+  const hasSiblings = localeEntries.some(e => e.path !== mainPath);
   const dialog = document.createElement("dialog");
   dialog.className = "locale-modal";
   dialog.innerHTML = `
@@ -378,7 +383,7 @@ function openLocaleModal(): void {
   const populateSelect = (): void => {
     select.innerHTML = "";
     for (const e of localeEntries) {
-      if (e.language === primary.language) continue;
+      if (e.path === mainPath) continue;
       const opt = document.createElement("option");
       opt.value = e.language;
       opt.textContent = e.language;
@@ -399,8 +404,9 @@ function openLocaleModal(): void {
   let syncing = false;
   const refresh = (): void => {
     const leftText = pane!.getContent();
-    const rightText = select.value ? localeFileText.get(select.value) ?? "" : "";
-    leftPane.innerHTML = `<h4>${escapeHtmlSimple(primary.language)} (current draft)</h4>` + escapeHtmlSimple(leftText);
+    const sibling = localeEntries.find(e => e.language === select.value);
+    const rightText = sibling ? localeFileText.get(sibling.path) ?? "" : "";
+    leftPane.innerHTML = `<h4>${escapeHtmlSimple(primary?.language ?? mainPath)} (current draft)</h4>` + escapeHtmlSimple(leftText);
     rightPane.value = rightText;
     saveLocaleBtn.disabled = !select.value;
     const state = buildSyncScrollState(leftText, rightText);
@@ -434,7 +440,10 @@ function openLocaleModal(): void {
     if (!session || !select.value) return;
     // Update the in-memory locale text. saveFlow picks it up from the
     // assetStore's writeback path on the next save.
-    localeFileText.set(select.value, rightPane.value);
+    const sibling = localeEntries.find(e => e.language === select.value);
+    if (!sibling || sibling.path === mainPath) return;
+    localeFileText.set(sibling.path, rightPane.value);
+    editedLocaleFiles.add(sibling.path);
     setModified(true);
     titleEl.textContent = `Locale ${select.value} edited (save the document to persist).`;
   });
@@ -454,7 +463,8 @@ function openLocaleModal(): void {
       // user can edit it down — same as the spec's "pre-populated
       // from the current pane" rule.
       const primaryText = pane!.getContent();
-      localeFileText.set(tag, primaryText);
+      localeFileText.set(newPath, primaryText);
+      editedLocaleFiles.add(newPath);
       // Update enumeration so the dropdown picks it up.
       localeEntries.push({ language: tag, path: newPath, primary: false });
       populateSelect();
@@ -597,6 +607,13 @@ runCellsBtn.addEventListener("click", () => {
       const runs = await runCells(cells, kernel);
       if (session !== originalSession || pane.getContent() !== source) return;
       const updated = insertOutputs(source, runs);
+      if (session) {
+        session.manifest = {
+          ...session.manifest,
+          interactivity: mergeKernelDeclaration(session.manifest,
+            runs.map(run => run.cell.attributes.kernel || "pyodide")),
+        };
+      }
       pane.setContent(updated);
       const errored = runs.find((r) => r.result.status === "error");
       const timed = runs.find((r) => r.result.status === "timeout");
@@ -844,20 +861,13 @@ async function saveFlow(): Promise<void> {
   // failure leaves the in-memory state untouched.
   const manifestCopy: Record<string, unknown> = {
     ...session.manifest,
-    assets: assetStore.manifestProjection(),
-    ...(pythonKernel ? { kernels: mergeKernelDeclaration(session.manifest) } : {}),
+    assets: assetStore.manifestProjection(session.manifest.assets),
   };
-  // Phase 2.3b.5.3: tunnel locale-file edits through the assets
-  // tuple. The IPC handler treats each [path, bytes] pair the same
-  // — non-asset paths get written verbatim into the archive, which
-  // is exactly what we want for `document.<lang>.md` siblings.
+  // Leave untouched locale files byte-for-byte intact in the original map.
   const localeAssets: Array<[string, Uint8Array]> = [];
-  for (const localeEntry of enumerateLocales(session.manifest)) {
-    if (localeEntry.primary) continue;
-    const localeText = localeFileText.get(localeEntry.language);
-    if (localeText !== undefined) {
-      localeAssets.push([localeEntry.path, new TextEncoder().encode(localeText)]);
-    }
+  for (const path of editedLocaleFiles) {
+    const localeText = localeFileText.get(path);
+    if (localeText !== undefined) localeAssets.push([path, new TextEncoder().encode(localeText)]);
   }
   const result = await window.editorApi.saveToPath(destination, {
     sourcePath: session.path,

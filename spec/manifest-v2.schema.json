@@ -2,15 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://mdz-format.org/schemas/manifest-v2.schema.json",
   "title": "MDZ Manifest Schema (v2.0)",
-  "description": "JSON Schema for MDZ v2.0 manifest.json files. Backward-compatible with v1.1 — v1.1 manifests with mdz_version bumped to 2.0.x validate as minimal v2.0.",
+  "description": "Canonical MDZ v2.0 manifest. Use manifest.schema.json for v1.x archives.",
   "type": "object",
   "required": ["mdz_version", "document", "content"],
   "properties": {
     "$schema": { "type": "string", "format": "uri" },
     "mdz_version": {
       "type": "string",
-      "pattern": "^\\d+\\.\\d+\\.\\d+(-[a-zA-Z0-9.]+)?$",
-      "description": "MDZ specification version (SemVer)"
+      "pattern": "^2\\.0\\.(0|[1-9][0-9]*)(?![\\s\\S])",
+      "description": "MDZ v2.0 format version"
     },
     "document": { "$ref": "#/$defs/documentInfo" },
     "content": { "$ref": "#/$defs/contentConfig" },
@@ -27,6 +27,13 @@
   "additionalProperties": false,
 
   "$defs": {
+    "archivePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "pattern": "^(?!/)(?![\\s\\S]*/$)(?![\\s\\S]*//)(?![\\s\\S]*[ .](?:/|$))[^\\\\<>:\"|?*\\x00-\\x1f\\x7f-\\x9f\\ud800-\\udfff]+(?![\\s\\S])",
+      "description": "Case-sensitive archive-relative file path (§2.3)"
+    },
     "bcp47Tag": {
       "type": "string",
       "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{1,8})*$",
@@ -42,7 +49,7 @@
     },
     "contentHash": {
       "type": "string",
-      "pattern": "^(sha256|sha512|blake3):[a-f0-9]+$",
+      "pattern": "^(?:(?:sha256|blake3):[a-f0-9]{64}|sha512:[a-f0-9]{128})(?![\\s\\S])",
       "description": "Format: algorithm:hex-digest. v2.0 adds blake3 to the accepted algorithms."
     },
     "did": {
@@ -114,14 +121,14 @@
       "description": "Per-asset accessibility metadata (v2.0 §14.3)",
       "properties": {
         "long_description": { "type": "string" },
-        "long_description_path": { "type": "string" },
-        "audio_description_track": { "type": "string" },
-        "sign_language_track": { "type": "string" },
-        "extended_descriptions": { "type": "string" },
-        "transcript": { "type": "string" },
+        "long_description_path": { "$ref": "#/$defs/archivePath" },
+        "audio_description_track": { "$ref": "#/$defs/archivePath" },
+        "sign_language_track": { "$ref": "#/$defs/archivePath" },
+        "extended_descriptions": { "$ref": "#/$defs/archivePath" },
+        "transcript": { "$ref": "#/$defs/archivePath" },
         "mathml": { "type": "string" },
-        "sonification": { "type": "string" },
-        "tactile_alternative": { "type": "string" }
+        "sonification": { "$ref": "#/$defs/archivePath" },
+        "tactile_alternative": { "$ref": "#/$defs/archivePath" }
       },
       "additionalProperties": false
     },
@@ -131,7 +138,7 @@
       "required": ["tag", "path"],
       "properties": {
         "tag": { "$ref": "#/$defs/bcp47Tag" },
-        "path": { "type": "string" },
+        "path": { "$ref": "#/$defs/archivePath" },
         "alt_text": { "type": "string" }
       },
       "additionalProperties": false
@@ -142,7 +149,7 @@
       "description": "Per-asset variant for responsive delivery (v2.0 §17)",
       "required": ["path"],
       "properties": {
-        "path": { "type": "string" },
+        "path": { "$ref": "#/$defs/archivePath" },
         "mime_type": { "type": "string" },
         "content_hash": { "$ref": "#/$defs/contentHash" },
         "size_bytes": { "type": "integer", "minimum": 0 },
@@ -234,7 +241,7 @@
         "keywords": { "type": "array", "items": { "type": "string" } },
         "category": { "type": "string" },
         "subject": { "type": "string" },
-        "cover_image": { "type": "string" },
+        "cover_image": { "$ref": "#/$defs/archivePath" },
 
         "profile": {
           "type": "string",
@@ -258,9 +265,9 @@
       "required": ["tag", "entry_point"],
       "properties": {
         "tag": { "$ref": "#/$defs/bcp47Tag" },
-        "entry_point": { "type": "string" },
+        "entry_point": { "$ref": "#/$defs/archivePath" },
         "title": { "type": "string" },
-        "cover_image": { "type": "string" }
+        "cover_image": { "$ref": "#/$defs/archivePath" }
       },
       "additionalProperties": false
     },
@@ -287,8 +294,8 @@
       "type": "object",
       "required": ["id", "entry_point"],
       "properties": {
-        "id": { "type": "string" },
-        "entry_point": { "type": "string" },
+        "id": { "type": "string", "minLength": 1 },
+        "entry_point": { "$ref": "#/$defs/archivePath" },
         "audience": { "type": "string" },
         "title": { "type": "string" },
         "description": { "type": "string" }
@@ -300,9 +307,10 @@
       "type": "object",
       "required": ["id", "target"],
       "properties": {
-        "id": { "type": "string" },
+        "id": { "type": "string", "minLength": 1 },
         "target": {
           "type": "string",
+          "minLength": 1,
           "description": "Archive-relative path or mdz://<doc-id>[/path][#fragment] or https://... URL"
         },
         "content_hash": { "$ref": "#/$defs/contentHash" },
@@ -315,8 +323,8 @@
       "type": "object",
       "required": ["entry_point"],
       "properties": {
-        "entry_point": { "type": "string" },
-        "encoding": { "type": "string" },
+        "entry_point": { "$ref": "#/$defs/archivePath" },
+        "encoding": { "type": "string", "pattern": "^[Uu][Tt][Ff]-?8$" },
         "markdown_variant": { "type": "string" },
         "markdown_version": { "type": "string" },
         "extensions": {
@@ -329,7 +337,7 @@
             "type": "object",
             "required": ["path"],
             "properties": {
-              "path": { "type": "string" },
+              "path": { "$ref": "#/$defs/archivePath" },
               "title": { "type": "string" }
             },
             "additionalProperties": false
@@ -357,7 +365,7 @@
       "type": "object",
       "required": ["path"],
       "properties": {
-        "path": { "type": "string" },
+        "path": { "$ref": "#/$defs/archivePath" },
         "mime_type": { "type": "string" },
         "size_bytes": { "type": "integer", "minimum": 0 },
         "checksum": {
@@ -398,7 +406,7 @@
       "type": "object",
       "required": ["path"],
       "properties": {
-        "path": { "type": "string" },
+        "path": { "$ref": "#/$defs/archivePath" },
         "language": { "$ref": "#/$defs/bcp47Tag" },
         "label": { "type": "string" },
         "kind": {
@@ -421,7 +429,7 @@
             "duration_seconds": { "type": "number", "minimum": 0 },
             "frame_rate": { "type": "number", "minimum": 0 },
             "codec": { "type": "string" },
-            "poster": { "type": "string" },
+            "poster": { "$ref": "#/$defs/archivePath" },
             "captions": {
               "type": "array",
               "items": { "$ref": "#/$defs/videoCaption" }
@@ -441,7 +449,7 @@
             "sample_rate": { "type": "integer", "minimum": 0 },
             "channels": { "type": "integer", "minimum": 1 },
             "bit_rate": { "type": "integer", "minimum": 0 },
-            "transcript": { "type": "string" }
+            "transcript": { "$ref": "#/$defs/archivePath" }
           }
         }
       ]
@@ -454,9 +462,9 @@
           "type": "object",
           "properties": {
             "format_version": { "type": "string" },
-            "preview": { "type": "string" },
-            "binary_buffers": { "type": "array", "items": { "type": "string" } },
-            "textures": { "type": "array", "items": { "type": "string" } },
+            "preview": { "$ref": "#/$defs/archivePath" },
+            "binary_buffers": { "type": "array", "items": { "$ref": "#/$defs/archivePath" } },
+            "textures": { "type": "array", "items": { "$ref": "#/$defs/archivePath" } },
             "animations": { "type": "boolean" },
             "vertex_count": { "type": "integer", "minimum": 0 },
             "triangle_count": { "type": "integer", "minimum": 0 }
@@ -593,8 +601,8 @@
       "type": "object",
       "required": ["id", "language"],
       "properties": {
-        "id": { "type": "string" },
-        "spec_path": { "type": "string" },
+        "id": { "type": "string", "minLength": 1 },
+        "spec_path": { "$ref": "#/$defs/archivePath" },
         "language": { "type": "string" },
         "version": { "type": "string" },
         "requirements": { "type": "array", "items": { "type": "string" } }
@@ -611,7 +619,7 @@
             "type": "object",
             "required": ["path"],
             "properties": {
-              "path": { "type": "string" },
+              "path": { "$ref": "#/$defs/archivePath" },
               "type": { "type": "string" },
               "integrity": { "type": "string" },
               "sandbox": { "type": "boolean" },
@@ -648,9 +656,9 @@
       "type": "object",
       "properties": {
         "enabled": { "type": "boolean" },
-        "versions_file": { "type": "string" },
+        "versions_file": { "$ref": "#/$defs/archivePath" },
         "graph_file": {
-          "type": "string",
+          "$ref": "#/$defs/archivePath",
           "description": "Path to fork/merge DAG (v2.0 §15.4)"
         },
         "snapshots_directory": { "type": "string" },
@@ -666,7 +674,10 @@
       "properties": {
         "role": {
           "type": "string",
-          "description": "One of: author, reviewer, editor, publisher, notary, or a custom URI"
+          "anyOf": [
+            { "enum": ["author", "reviewer", "editor", "publisher", "notary"] },
+            { "type": "string", "format": "uri" }
+          ]
         },
         "signer": {
           "type": "object",
@@ -693,9 +704,13 @@
           "enum": ["jcs"]
         },
         "timestamp": { "$ref": "#/$defs/isoDate" },
-        "signature": { "type": "string" },
+        "signature": {
+          "type": "string",
+          "minLength": 4,
+          "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?(?![\\s\\S])"
+        },
         "certificate": { "type": "string" },
-        "prev_signature": { "type": "string" },
+        "prev_signature": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])" },
         "revocation_url": { "type": "string", "format": "uri" }
       },
       "additionalProperties": false
@@ -714,11 +729,12 @@
 
     "securityConfig": {
       "type": "object",
+      "not": { "required": ["signature", "signatures"] },
       "properties": {
         "integrity": {
           "type": "object",
           "properties": {
-            "algorithm": { "type": "string" },
+            "algorithm": { "enum": ["sha256", "sha512", "blake3"] },
             "manifest_checksum": { "$ref": "#/$defs/contentHash" }
           },
           "additionalProperties": false
@@ -726,6 +742,7 @@
         "signature": { "$ref": "#/$defs/legacySignature" },
         "signatures": {
           "type": "array",
+          "minItems": 1,
           "items": { "$ref": "#/$defs/signatureEntry" },
           "description": "Multi-signature chain (v2.0 §16)"
         },

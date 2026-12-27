@@ -403,7 +403,7 @@ describe("MDZManifest v2.0 helpers — §12 transclusion", () => {
     m.addInclude({
       id: "preamble",
       target: "mdz://urn:mdz:doc:shared/document.md#preamble",
-      content_hash: "sha256:abc",
+      content_hash: "sha256:" + "a".repeat(64),
     });
     expect(m.toObject().content.includes).toHaveLength(2);
     expect(m.toObject().content.includes?.[0].id).toBe("legal");
@@ -476,7 +476,7 @@ describe("MDZManifest v2.0 helpers — §16 multi-signature", () => {
       signer: { name: "Alice", did: "did:web:alice.example.com" },
       algorithm: "Ed25519",
       scope: "full-archive",
-      signature: "base64-sig-a",
+      signature: "c2lnLWE=",
     });
     // Entry 1+ requires prev_signature per §16.3 chain invariant,
     // enforced by addSignature at insertion time.
@@ -485,8 +485,8 @@ describe("MDZManifest v2.0 helpers — §16 multi-signature", () => {
       signer: { name: "Bob" },
       algorithm: "Ed25519",
       scope: "manifest-only",
-      signature: "base64-sig-b",
-      prev_signature: "sha256:hash-of-sig-a",
+      signature: "c2lnLWI=",
+      prev_signature: "sha256:" + "b".repeat(64),
     });
 
     const sigs = m.toObject().security?.signatures;
@@ -494,7 +494,7 @@ describe("MDZManifest v2.0 helpers — §16 multi-signature", () => {
     expect(sigs?.[0].role).toBe("author");
     expect(sigs?.[0].signer.did).toBe("did:web:alice.example.com");
     expect(sigs?.[1].role).toBe("reviewer");
-    expect(sigs?.[1].prev_signature).toBe("sha256:hash-of-sig-a");
+    expect(sigs?.[1].prev_signature).toBe("sha256:" + "b".repeat(64));
   });
 });
 
@@ -637,7 +637,7 @@ describe("MDZManifest.validate — invariants beyond JSON Schema", () => {
       signer: { name: "Bob" },
       algorithm: "Ed25519",
       signature: "sig1",
-      prev_signature: "sha256:abc",
+      prev_signature: "sha256:" + "a".repeat(64),
     });
     expect(m.validate()).toEqual([]);
     expect(m.isValid()).toBe(true);
@@ -760,7 +760,7 @@ describe("MDZManifestData JSON roundtrip (v2.0)", () => {
     original.addInclude({
       id: "legal",
       target: "shared/legal.md",
-      content_hash: "sha256:abc",
+      content_hash: "sha256:" + "a".repeat(64),
     });
     original.addVariant({
       id: "short",
@@ -792,7 +792,7 @@ describe("MDZManifestData JSON roundtrip (v2.0)", () => {
 
     expect(r.content.locales?.default).toBe("en-US");
     expect(r.content.locales?.available.map((l) => l.tag)).toEqual(["en-US", "ja-JP"]);
-    expect(r.content.includes?.[0].content_hash).toBe("sha256:abc");
+    expect(r.content.includes?.[0].content_hash).toBe("sha256:" + "a".repeat(64));
     expect(r.content.variants?.[0].audience).toBe("exec");
     expect(r.document.profile).toMatch(/api-reference/);
     expect(r.document.accessibility?.features).toContain("captions");
@@ -809,9 +809,22 @@ it("rejects missing, malformed, or ambiguous archive versions", () => {
   for (const manifest of [
     {},
     { mdz_version: 2 },
+    { mdz_version: "2.0.00" },
+    { mdz_version: "2.1.0" },
+    { mdz_version: "3.0.0" },
     { mdx_version: " " },
     { mdz_version: "2.0.0", mdx_version: "1.1.0" },
   ]) {
     expect(() => MDZManifest.fromJSON(JSON.stringify(manifest))).toThrow(/version/);
   }
+});
+
+
+it("applies the v2.0 archive schema during manifest validation", () => {
+  const manifest = new MDZManifest();
+  manifest.toObject().document.content_id = "sha256:abc";
+  expect(manifest.isValid()).toBe(false);
+  delete manifest.toObject().document.content_id;
+  manifest.addVariant({ id: "bad", entry_point: "../variant.md" });
+  expect(manifest.isValid()).toBe(false);
 });

@@ -29,6 +29,6 @@
   },
   "expected_error": {
     "rule": "asset_hash_mismatch",
-    "messageMatch": "asset"
+    "messageMatch": "assets/data/series.csv"
   }
 }

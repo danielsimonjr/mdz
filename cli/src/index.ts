@@ -118,12 +118,12 @@ program
   .option('-o, --output <path>', 'Output .mdz path (default: same name with .mdz)')
   .action(importEpubCommand);
 
-// Verify command (Phase 3.1) - cryptographic verification of signatures
+// Verify archive integrity and signature-chain structure.
 program
   .command('verify <file>')
-  .description('Verify signature chain + integrity of an MDZ archive')
+  .description('Check archive digests and signature-chain structure (signature values remain unverified)')
   .option('--trust <path>', 'Trust policy JSON — only listed DIDs accepted as signers')
-  .option('--offline', 'Skip DID resolution (use cached keys only)')
+  .option('--offline', 'Reserved for offline DID resolution')
   .option(
     '--allow-unverified-signatures',
     'Exit 0 even when the archive carries no signatures. Without this flag, an unsigned archive fails verification (exit 3) so CI scripts cannot mistake silence for approval.',
@@ -170,7 +170,7 @@ snapshot
 
 snapshot
   .command('create <file> <version>')
-  .description('Add a new snapshot of document.md to the archive at the given version label')
+  .description('Snapshot the primary content file at the given version label')
   .option('-p, --parent <version>', 'Parent version (defaults to the latest in the last chain)')
   .option('-m, --message <text>', 'Free-form note shown after writing (not stored)')
   .action((file, version, options) => snapshotCommands.createSubcommand(file, { ...options, version }));

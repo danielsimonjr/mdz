@@ -25,7 +25,7 @@ What this document does NOT cover (out of scope):
   Those are `THREAT_MODEL.md` material.
 - Signature-chain *structural* invariants (`prev_signature`, root
   anchor). Those live in spec §16 and are exercised by
-  `cli/test/verify.test.js` + `bindings/rust/tests/archive_integration.rs`.
+  `cli/test/verify.test.ts` + `bindings/rust/tests/archive_integration.rs`.
 - HTTPS / TLS posture for the network that delivers the archive. Out
   of MDZ's scope.
 
@@ -121,7 +121,7 @@ For airgapped / institutional contexts, the verifier accepts a
 When a trust file is provided, the verifier MUST NOT touch the network
 — it ONLY accepts signers whose DIDs appear in `allowedDids`, and it
 ONLY uses keys from `publicKeys`. The `cli/src/commands/verify.js` and
-`cli/test/verify.test.js` reference implementations exercise this path.
+`cli/test/verify.test.ts` reference implementations exercise this path.
 
 ### 2.4 `certificate` field (deprecated)
 
@@ -272,7 +272,7 @@ display "verification pending" until the verify step completes.
 | Path | What it does |
 |------|--------------|
 | `cli/src/commands/verify.js` | Node verifier; structural chain checks + DID-list trust policy. **Does NOT** yet perform actual cryptographic signature verification (Ed25519/RS256/ES256 over the manifest bytes) — that is Phase 3.2. |
-| `cli/test/verify.test.js` | Tests for the structural side: chain root, prev_signature, missing DID, trust-file allowlist. |
+| `cli/test/verify.test.ts` | Tests for the structural side: chain root, prev_signature, missing DID, trust-file allowlist. |
 | `bindings/rust/src/lib.rs` (`verify_signature_chain`) | Rust binding's structural-chain verifier; same Phase 3.2 caveat. |
 | `bindings/rust/tests/archive_integration.rs` | Tests for the Rust binding's signature-chain assertions. |
 

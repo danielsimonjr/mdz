@@ -53,7 +53,7 @@
     {
       "rule": "signature_chain_integrity",
       "value": true,
-      "description": "For every signatures[i] with i > 0, prev_signature must be set and equal to the hash of signatures[i-1].signature. Enforces chain consistency detectable via spec-level validator."
+      "description": "For every signatures[i] with i > 0, prev_signature must be set and equal to the domain-separated link over signatures[i-1] specified in §16.3.1. Enforces chain consistency detectable via spec-level validator."
     },
     {
       "rule": "signer_did_required",
@@ -75,7 +75,7 @@
     {
       "rule": "integrity_manifest_checksum_required",
       "value": true,
-      "description": "security.integrity.manifest_checksum must be present and valid. Without it, the manifest itself can be swapped under a valid signature."
+      "description": "security.integrity.manifest_checksum must be present and valid. Use §9.6 to compute the checksum. A checksum alone cannot establish authenticity."
     },
     {
       "rule": "derived_from_recommended_for_revisions",
@@ -130,6 +130,6 @@
     "Advanced is appropriate for: archival deposits, legal documents, supply-chain-sensitive technical reports, high-stakes publications.",
     "Most scientific papers will validate against scientific-paper-v1 (which is Core-based). Only papers that need full provenance chain + multi-sig should pursue Advanced.",
     "Migrating from Core to Advanced: add DIDs to all signers, compute and add content_id and content_hashes, add JCS canonicalization to signatures. No breaking change to the file format; additive.",
-    "A document may declare BOTH a primary profile (e.g., scientific-paper-v1) and mdz-advanced-v1 in document.profiles[] — they validate independently and both must pass."
+    "Declare one profile URI in document.profile. A recipient can check additional profiles separately."
   ]
 }

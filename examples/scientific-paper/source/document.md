@@ -1,13 +1,13 @@
 # An Example Scientific Paper in MDZ Format
 
-## Abstract
+# Abstract
 
 This is the abstract section. A real paper would summarize the
 question, the method, the result, and the implication in 150–250
 words. The MDZ format requires the Abstract section for archives
 that declare the `scientific-paper-v1` profile.
 
-## Introduction
+# Introduction
 
 This paper demonstrates the MDZ format as a single-file container
 for peer-reviewable scientific papers ::cite[anthropic2026]. The
@@ -15,12 +15,11 @@ container bundles manuscript text, executable code cells, data,
 figures, and a cryptographic signature chain into one ZIP-shaped
 archive.
 
-## Methods
+# Methods
 
 We use a single illustrative dataset (`assets/data/series.csv`,
-28 bytes; ::ref[fig-overview]) and a Python cell to re-compute
-the headline statistic at view time. Reviewers re-run the cell
-in any Pyodide-capable viewer.
+16 bytes, ::ref[fig-overview]) and a Python cell that computes the mean.
+The result is cached for offline reading.
 
 ::cell{language=python kernel=python3}
 
@@ -32,12 +31,17 @@ mean_y = sum(int(r["y"]) for r in rows) / len(rows)
 print(f"mean(y) = {mean_y}")
 ```
 
-### Data collection
+::output{type="text"}
+```
+mean(y) = 4.0
+```
 
-The data represent a tiny synthetic illustration; a real paper
+## Data collection
+
+The data are synthetic. A real paper
 would describe the actual collection protocol here.
 
-## Results
+# Results
 
 ::fig{id=fig-overview}
 
@@ -57,17 +61,21 @@ $\bar y = \frac{1}{n}\sum_{i=1}^{n} y_i$.
 | n         | 3     |
 | mean(y)   | 4.0   |
 
-## Discussion
+# Discussion
 
 Real papers discuss the implications of the result, threats to
 validity, and links to related work ::cite[smith2020]. This
 skeleton stops at acknowledging that the discussion section is
 required by the profile.
 
-## Acknowledgements
+# Data Availability
 
-The MDZ Format Authors maintain the spec at <https://mdz-format.org>.
+The archive includes all three synthetic observations in `assets/data/series.csv`.
 
-## References
+# Acknowledgements
+
+The MDZ Format Authors maintain the [specification](https://github.com/danielsimonjr/mdz/tree/master/spec).
+
+# References
 
 ::bibliography

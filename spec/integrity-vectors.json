@@ -1,0 +1,50 @@
+{
+  "manifest": {
+    "mdz_version": "2.0.0",
+    "document": {
+      "id": "550e8400-e29b-41d4-a716-446655440000",
+      "title": "Résumé",
+      "created": "2026-01-01T00:00:00Z",
+      "modified": "2026-01-01T00:00:00Z",
+      "content_id": "sha256:e7c4e9190a40e6dccca93690516a6a47d3a63acde899ba5f25604c55ffb9ffb7"
+    },
+    "content": {
+      "entry_point": "document.md"
+    },
+    "assets": {
+      "data": [
+        {
+          "path": "assets/data/example.csv",
+          "content_hash": "sha256:72f79a8a3b0abb46b637b6de8761e09c6e147a6ebb3abb952cc05462535fdbb8",
+          "size_bytes": 4
+        }
+      ]
+    },
+    "security": {
+      "integrity": {
+        "algorithm": "sha256",
+        "manifest_checksum": "sha256:be7fbf465fb29864d08692039b023e6d5bc92361fe8fac4651c76e7336eb8ee1"
+      }
+    },
+    "custom": {
+      "amount": 1.25,
+      "📖": "first",
+      "דּ": "second"
+    }
+  },
+  "files": {
+    "document.md": "﻿# Résumé\r\nMDZ 📖\r\n",
+    "assets/data/example.csv": "2,3\n"
+  },
+  "canonical_manifest": "{\"assets\":{\"data\":[{\"content_hash\":\"sha256:72f79a8a3b0abb46b637b6de8761e09c6e147a6ebb3abb952cc05462535fdbb8\",\"path\":\"assets/data/example.csv\",\"size_bytes\":4}]},\"content\":{\"entry_point\":\"document.md\"},\"custom\":{\"amount\":1.25,\"📖\":\"first\",\"דּ\":\"second\"},\"document\":{\"content_id\":\"sha256:e7c4e9190a40e6dccca93690516a6a47d3a63acde899ba5f25604c55ffb9ffb7\",\"created\":\"2026-01-01T00:00:00Z\",\"id\":\"550e8400-e29b-41d4-a716-446655440000\",\"modified\":\"2026-01-01T00:00:00Z\",\"title\":\"Résumé\"},\"mdz_version\":\"2.0.0\",\"security\":{\"integrity\":{\"algorithm\":\"sha256\"}}}",
+  "previous_entry": {
+    "algorithm": "Ed25519",
+    "role": "author",
+    "signer": {
+      "name": "Example",
+      "did": "did:web:example.org"
+    },
+    "signature": "ZXhhbXBsZQ=="
+  },
+  "prev_signature": "sha256:4c70ca2703cdbc458f81feee55c970a6cab0457c5887f0e027471dc302d121aa"
+}

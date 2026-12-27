@@ -8,7 +8,13 @@
  */
 
 import { unzipSync } from "fflate";
-import type { Manifest } from "./manifest-types.js";
+import {
+  archiveErrors, assetFiles, byHashDigest, contentFiles, digestHex, manifestChecksumBytes,
+  parseManifest as parseManifestJSON, validArchivePath, type ArchiveMember,
+} from "@mdz-format/validation/archive";
+import { isValidLegacyManifest } from "@mdz-format/validation/legacy";
+import { isValidManifest } from "./validate-manifest.js";
+import type { AssetEntry, Manifest } from "./manifest-types.js";
 import { parseReferences, type CslEntry } from "./references.js";
 import { defaultArchiveCache, type ArchiveCache } from "./archive-cache.js";
 
@@ -51,6 +57,12 @@ export interface LoadedArchive {
   localeTags: string[];
   /** The locale tag actually used to resolve `content`. */
   activeLocale: string | null;
+  activeVariant?: string;
+  /** All known files, including pending range requests. */
+  paths?: ReadonlySet<string>;
+  title?: string;
+  /** Resolved paths and accessibility metadata for the current presentation. */
+  assets?: ReadonlyMap<string, AssetEntry>;
   /**
    * CSL-JSON references parsed from `references.json` at archive root,
    * keyed by entry `id`. Empty record when the archive carries no
@@ -90,6 +102,7 @@ export async function loadArchive(
   source: ArrayBuffer | Uint8Array | Blob | string,
   opts: {
     preferredLocales?: readonly string[];
+    preferredVariant?: string;
     cache?: ArchiveCache | null;
     streaming?: boolean;
   } = {},
@@ -117,11 +130,35 @@ export async function loadArchive(
     );
   }
   const manifest = parseManifest(manifestBytes);
-  const { content, activeLocale, localeTags } = resolveContent(
-    manifest,
-    entries,
-    opts.preferredLocales ?? [],
-  );
+  if (manifest.mdz_version.startsWith("2.")) {
+    // Out-of-order archives remain readable. §10.2 is a writer requirement.
+    const members = ranges?.members ?? Array.from(entries, ([name, bytes]) => ({ name, size: bytes.byteLength }));
+    const errors = archiveErrors(manifest, members, false);
+    if (errors.length) throw new ArchiveLoadError(errors[0], "Invalid archive. " + errors[0]);
+    const sizes = new Map(members.map(item => [item.name, item.size]));
+    for (const { asset } of assetFiles(manifest)) {
+      if (asset.size_bytes !== undefined && asset.size_bytes !== sizes.get(asset.path)) {
+        throw new ArchiveLoadError("Asset size mismatch", "Incorrect asset size for " + asset.path);
+      }
+    }
+    for (const { path } of contentFiles(manifest)) {
+      if (!entries.has(path)) await ranges?.loadAsset(path);
+    }
+    for (const declaration of manifest.content.includes ?? []) {
+      const path = declaration.target.split("#", 1)[0];
+      if (!entries.has(path) && validArchivePath(path)) await ranges?.loadAsset(path);
+    }
+    if (manifest.document.content_id) {
+      verifyDigest(entries.get(manifest.content.entry_point)!, manifest.document.content_id, "Document");
+    }
+  }
+  const resolved = resolveContent(manifest, entries, opts.preferredLocales ?? [], opts.preferredVariant);
+  const paths = new Set([...entries.keys(), ...(ranges?.pending.keys() ?? [])]);
+  const { assets, hashes } = await indexAssets(manifest, paths, resolved.activeLocale ?? manifest.document.language);
+  for (const [path, hash] of hashes) {
+    const data = entries.get(path);
+    if (data) verifyDigest(data, hash);
+  }
   // references.json is optional. When absent, citations render as
   // visible `[?key]` markers; this matches the
   // spec/directives/references-csl.md "visible miss" rule.
@@ -134,8 +171,11 @@ export async function loadArchive(
     void cache.put(cacheKey, bytes);
   }
 
-  const loadAsset = ranges ? (path: string) => ranges.loadAsset(path, manifest) : undefined;
-  return { manifest, entries, content, activeLocale, localeTags, references, loadAsset };
+  const loadAsset = ranges ? (path: string) => {
+    const selected = assets.get(path)?.path ?? path;
+    return ranges.loadAsset(selected, hashes.get(selected));
+  } : undefined;
+  return { manifest, entries, paths, ...resolved, assets, references, loadAsset };
 }
 
 // ---------------------------------------------------------------------------
@@ -166,98 +206,68 @@ async function toBytes(
   );
 }
 
+/** Check the directory before allocating any inflated entry, in either reader. */
+function directoryGuard() {
+  const seen = new Set<string>();
+  let total = 0;
+  return (name: string, size: number) => {
+    const path = name.endsWith("/") ? name.slice(0, -1) : name;
+    if (seen.has(path) || !validArchivePath(name)) {
+      throw new ArchiveLoadError("Unsafe or duplicate ZIP entry: " + name, "Invalid archive directory.");
+    }
+    seen.add(path);
+    total += size;
+    if (seen.size > MAX_ENTRY_COUNT || total > MAX_TOTAL_INFLATED_BYTES) {
+      throw new ArchiveLoadError("Inflation budget exceeded", "This archive is too large.");
+    }
+    if (total > WARN_INFLATED_BYTES && total - size <= WARN_INFLATED_BYTES) {
+      console.warn("[mdz-viewer] Large archive, rendering may be slow on low-end devices.");
+    }
+  };
+}
+
 function inflateZip(bytes: Uint8Array): Map<string, Uint8Array> {
-  let flat: Record<string, Uint8Array>;
+  const check = directoryGuard();
+  const sizes = new Map<string, number>();
   try {
-    flat = unzipSync(bytes);
+    const flat = unzipSync(bytes, {
+      filter({ name, originalSize }) {
+        check(name, originalSize);
+        if (name.endsWith("/")) return false;
+        sizes.set(name, originalSize);
+        return true;
+      },
+    });
+    const entries = new Map<string, Uint8Array>();
+    for (const [name, size] of sizes) {
+      const data = flat[name];
+      if (data?.byteLength !== size) {
+        throw new ArchiveLoadError("Entry length mismatch", "Invalid ZIP entry.");
+      }
+      entries.set(name, data);
+    }
+    return entries;
   } catch (e) {
+    if (e instanceof ArchiveLoadError) throw e;
     throw new ArchiveLoadError(
-      `zip inflate failed: ${(e as Error).message}`,
+      "zip inflate failed: " + (e as Error).message,
       "This file isn't a valid ZIP archive.",
     );
   }
-
-  // --- ZIP-bomb defense (T4) ---
-  const names = Object.keys(flat);
-  if (names.length > MAX_ENTRY_COUNT) {
-    throw new ArchiveLoadError(
-      `archive has ${names.length} entries, exceeds max ${MAX_ENTRY_COUNT}`,
-      `This archive has too many entries (${names.length.toLocaleString()}) ` +
-        `to be safely rendered.`,
-    );
-  }
-  let totalBytes = 0;
-  for (const data of Object.values(flat)) totalBytes += data.byteLength;
-  if (totalBytes > MAX_TOTAL_INFLATED_BYTES) {
-    throw new ArchiveLoadError(
-      `archive inflates to ${totalBytes} bytes, exceeds max ${MAX_TOTAL_INFLATED_BYTES}`,
-      `This archive is too large (${Math.round(totalBytes / 1024 / 1024)} MB ` +
-        `after decompression) to load in the browser viewer.`,
-    );
-  }
-  if (totalBytes > WARN_INFLATED_BYTES && typeof console !== "undefined") {
-    console.warn(
-      `[mdz-viewer] archive inflates to ${Math.round(totalBytes / 1024 / 1024)} MB — ` +
-        `rendering may be slow on low-end devices.`,
-    );
-  }
-
-  // --- Path-traversal defense (T3) ---
-  const map = new Map<string, Uint8Array>();
-  for (const [name, data] of Object.entries(flat)) {
-    const clean = sanitizeArchivePath(name);
-    if (clean === null) {
-      // Reject the whole archive rather than silently dropping a
-      // malicious entry — if the author didn't intend this path, they
-      // should fix the archive.
-      throw new ArchiveLoadError(
-        `archive entry has unsafe path: ${JSON.stringify(name)}`,
-        `This archive contains a path that tries to escape its folder ` +
-          `(${JSON.stringify(name)}).`,
-      );
-    }
-    map.set(clean, data);
-  }
-  return map;
-}
-
-/**
- * Sanitize an archive-relative path. Returns `null` if the path is
- * unsafe (`..` segment, absolute path, drive letter on Windows, NUL byte,
- * etc.); otherwise returns the canonicalized forward-slash path.
- *
- * Policy: reject rather than silently strip. Authors rarely intend
- * `../etc/passwd`; accepting it and stripping silently would mask a
- * real problem.
- */
-function sanitizeArchivePath(name: string): string | null {
-  if (!name) return null;
-  if (name.includes("\0")) return null;
-  // Normalize backslashes (Windows ZIPs sometimes have them).
-  const norm = name.replace(/\\/g, "/");
-  // Absolute path or drive letter — reject.
-  if (norm.startsWith("/")) return null;
-  if (/^[a-z]:/i.test(norm)) return null;
-  const segments = norm.split("/");
-  for (const seg of segments) {
-    if (seg === "..") return null;
-    // "." is harmless but cluttered — drop it in the canonical form.
-  }
-  return segments.filter((s) => s !== "" && s !== ".").join("/");
 }
 
 function parseManifest(bytes: Uint8Array): Manifest {
-  const text = new TextDecoder("utf-8").decode(bytes);
-  let parsed: unknown;
+  let raw: Record<string, unknown>;
   try {
-    parsed = JSON.parse(text);
+    raw = parseManifestJSON(bytes);
   } catch (e) {
     throw new ArchiveLoadError(
       `manifest.json is not valid JSON: ${(e as Error).message}`,
       "The archive's manifest is corrupt (not valid JSON).",
     );
   }
-  if (parsed && typeof parsed === "object" && "mdx_version" in parsed) {
+  let parsed = raw;
+  if ("mdx_version" in parsed) {
     if ("mdz_version" in parsed) {
       throw new ArchiveLoadError("Conflicting version fields", "Use a single manifest version field.");
     }
@@ -266,9 +276,13 @@ function parseManifest(bytes: Uint8Array): Manifest {
   }
   if (!isManifest(parsed)) {
     throw new ArchiveLoadError(
-      "manifest.json is missing required fields (mdz_version, document, content)",
-      "The archive's manifest is missing required fields.",
+      "manifest.json fails schema validation",
+      "The archive has an invalid or unsupported manifest.",
     );
+  }
+  const checksum = parsed.security?.integrity?.manifest_checksum;
+  if (checksum && parsed.mdz_version.startsWith("2.")) {
+    verifyDigest(manifestChecksumBytes(raw), checksum, "Manifest");
   }
   return parsed;
 }
@@ -276,47 +290,40 @@ function parseManifest(bytes: Uint8Array): Manifest {
 function isManifest(v: unknown): v is Manifest {
   if (typeof v !== "object" || v === null) return false;
   const obj = v as Record<string, unknown>;
-  return (
-    typeof obj.mdz_version === "string" &&
-    typeof obj.document === "object" &&
-    obj.document !== null &&
-    typeof obj.content === "object" &&
-    obj.content !== null
-  );
+  if (typeof obj.mdz_version !== "string") return false;
+  return obj.mdz_version.startsWith("1.") ? isValidLegacyManifest(v) : isValidManifest(v);
+}
+
+/** BCP 47 tags are case-insensitive. Try progressively less-specific matches. */
+function matchLocale<T extends { tag: string }>(available: T[], preferred: readonly string[]) {
+  for (const tag of preferred) {
+    let query = tag.toLowerCase();
+    while (query) {
+      const match = available.find(a => a.tag.toLowerCase() === query) ??
+        available.find(a => a.tag.toLowerCase().startsWith(query + "-"));
+      if (match) return match;
+      query = query.slice(0, Math.max(0, query.lastIndexOf("-")));
+    }
+  }
 }
 
 function resolveContent(
   manifest: Manifest,
   entries: Map<string, Uint8Array>,
   preferred: readonly string[],
-): { content: string; activeLocale: string | null; localeTags: string[] } {
-  const locales = manifest.content.locales;
-  const localeTags = locales?.available.map((l) => l.tag) ?? [];
-
-  // Try preferred locales in order, then manifest fallback list, then default.
-  let entryPoint = manifest.content.entry_point;
-  let activeLocale: string | null = null;
-  if (locales && locales.available.length > 0) {
-    const tryTag = (tag: string): boolean => {
-      const match = locales.available.find((a) => a.tag === tag);
-      if (match) {
-        entryPoint = match.entry_point;
-        activeLocale = match.tag;
-        return true;
-      }
-      return false;
-    };
-    const tried =
-      preferred.some(tryTag) ||
-      (locales.fallback ?? []).some(tryTag) ||
-      tryTag(locales.default);
-    if (!tried) {
-      // Manifest declared locales but none resolved — fall back to the
-      // top-level entry_point without an activeLocale marker.
-      activeLocale = null;
-    }
-  }
-
+  preferredVariant?: string,
+) {
+  const { locales, variants } = manifest.content;
+  const localeTags = locales?.available.map(l => l.tag) ?? [];
+  const locale = locales && matchLocale(locales.available, [
+    ...preferred, ...(globalThis.navigator?.languages ?? []), ...(locales.fallback ?? []), locales.default,
+  ]);
+  const activeLocale = locale?.tag ?? null;
+  // Document variants describe the default locale. Never replace translated content.
+  const variant = !locales || activeLocale?.toLowerCase() === locales.default.toLowerCase()
+    ? variants?.find(v => v.id === preferredVariant) ?? variants?.find(v => v.id === "default") ?? variants?.[0]
+    : undefined;
+  const entryPoint = variant?.entry_point ?? locale?.entry_point ?? manifest.content.entry_point;
   const contentBytes = entries.get(entryPoint);
   if (!contentBytes) {
     // Distinguish "locale resolution exhausted (declared entry_point was
@@ -334,8 +341,13 @@ function resolveContent(
       : `The archive references "${entryPoint}" but that file isn't in the ZIP.`;
     throw new ArchiveLoadError(technical, userMessage);
   }
-  const content = new TextDecoder("utf-8").decode(contentBytes);
-  return { content, activeLocale, localeTags };
+  try {
+    const content = new TextDecoder("utf-8", { fatal: true }).decode(contentBytes);
+    return { content, activeLocale, localeTags, activeVariant: variant?.id,
+      title: variant?.title ?? locale?.title ?? manifest.document.title };
+  } catch {
+    throw new ArchiveLoadError("Invalid UTF-8 content", "The document contains invalid text.");
+  }
 }
 
 /**
@@ -347,9 +359,10 @@ export function getAssetURL(
   archive: LoadedArchive,
   path: string,
 ): string | null {
-  const bytes = archive.entries.get(path);
+  const selected = archive.assets?.get(path);
+  const bytes = archive.entries.get(selected?.path ?? path);
   if (!bytes) return null;
-  const mime = lookupMime(archive, path);
+  const mime = selected?.mime_type ?? lookupMime(archive, selected?.path ?? path);
   const blob = new Blob([bytes as BlobPart], { type: mime });
   return URL.createObjectURL(blob);
 }
@@ -384,6 +397,7 @@ const EXT_TO_MIME: Record<string, string> = {
   ".csv": "text/csv",
   ".json": "application/json",
   ".pdf": "application/pdf",
+  ".vtt": "text/vtt",
 };
 
 function guessMimeFromPath(path: string): string {
@@ -401,20 +415,15 @@ async function openRanges(source: string) {
   }), { useWebWorkers: false, checkSignature: true });
   const entries = new Map<string, Uint8Array>();
   const pending = new Map<string, () => Promise<Uint8Array>>();
-  let budget = MAX_TOTAL_INFLATED_BYTES;
-  let count = 0;
+  const members: ArchiveMember[] = [];
+  const check = directoryGuard();
   try {
     for await (const file of reader.getEntriesGenerator()) {
-      const path = sanitizeArchivePath(file.filename);
-      if (!path || ++count > MAX_ENTRY_COUNT || pending.has(path) || entries.has(path)) {
-        throw new ArchiveLoadError("Unsafe or duplicate ZIP entry", "Invalid archive directory.");
-      }
+      const path = file.filename;
+      check(path, file.uncompressedSize);
+      members.push({ name: path, size: file.uncompressedSize });
       if (file.directory) continue;
       const read = async () => {
-        if (file.uncompressedSize > budget) {
-          throw new ArchiveLoadError("Inflation budget exceeded", "This archive is too large.");
-        }
-        budget -= file.uncompressedSize;
         const data = await file.getData(new Uint8ArrayWriter());
         if (data.byteLength !== file.uncompressedSize) {
           throw new ArchiveLoadError("Entry length mismatch", "Invalid ZIP entry.");
@@ -422,7 +431,8 @@ async function openRanges(source: string) {
         return data;
       };
       if (path.startsWith("assets/") && !/\.md$/i.test(path)) pending.set(path, read);
-      else if (!path.startsWith("history/")) entries.set(path, await read());
+      else if (path.startsWith("history/")) pending.set(path, read);
+      else entries.set(path, await read());
     }
   } catch (error) {
     if (error instanceof Error && error.message === ERR_HTTP_RANGE) return null;
@@ -431,30 +441,99 @@ async function openRanges(source: string) {
     await reader.close();
   }
   const loading = new Map<string, Promise<void>>();
-  async function loadAsset(path: string, manifest: Manifest): Promise<void> {
+  async function loadAsset(path: string, hash?: string): Promise<void> {
     const read = pending.get(path);
     if (!read) return;
     if (!loading.has(path)) {
       loading.set(path, (async () => {
         const data = await read();
-        const asset = Object.values(manifest.assets ?? {}).flat()
-          .find((entry) => entry?.path === path);
-        const hash = asset?.content_hash ?? asset?.checksum;
-        if (hash) {
-          const algorithm = hash.split(":", 1)[0];
-          if (algorithm !== "sha256" && algorithm !== "sha512") {
-            throw new ArchiveLoadError("Unsupported asset hash", "Cannot verify this asset in this browser.");
-          }
-          const digest = await crypto.subtle.digest(algorithm === "sha512" ? "SHA-512" : "SHA-256", data as BufferSource);
-          const hex = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
-          if (hash !== algorithm + ":" + hex) {
-            throw new ArchiveLoadError("Asset hash mismatch", "This asset failed verification.");
-          }
-        }
+        if (hash) verifyDigest(data, hash);
         entries.set(path, data);
       })());
     }
     await loading.get(path);
   }
-  return { entries, loadAsset };
+  return { entries, loadAsset, pending, members };
+}
+
+function verifyDigest(data: Uint8Array, hash: string, label = "Asset") {
+  const algorithm = hash.split(":", 1)[0];
+  if (!["sha256", "sha512", "blake3"].includes(algorithm)) {
+    throw new ArchiveLoadError("Unsupported asset hash", "Cannot verify this asset in this browser.");
+  }
+  if (hash !== algorithm + ":" + digestHex(algorithm, data)) {
+    throw new ArchiveLoadError(label + " hash mismatch", label + " failed verification.");
+  }
+}
+
+/** Build the same inventory for whole downloads, cache hits and HTTP Range reads. */
+async function indexAssets(manifest: Manifest, paths: Set<string>, language?: string) {
+  const assets = new Map<string, AssetEntry>();
+  const hashes = new Map<string, string>();
+  function bindHash(path: string, hash: string) {
+    if (hashes.has(path) && hashes.get(path) !== hash) {
+      throw new ArchiveLoadError("Conflicting asset hashes", "This asset has conflicting checksums.");
+    }
+    hashes.set(path, hash);
+  }
+  for (const path of paths) {
+    const hash = byHashDigest(path);
+    if (hash) bindHash(path, hash);
+  }
+
+  const inventory: AssetEntry[] = Object.values(manifest.assets ?? {}).flat();
+  for (const item of inventory) {
+    const hash = item.content_hash ?? item.checksum;
+    if (hash) bindHash(item.path, hash);
+    for (const variant of item.variants ?? []) {
+      if (variant.content_hash) bindHash(variant.path, variant.content_hash);
+      assets.set(variant.path, variant);
+    }
+  }
+  for (const item of inventory) {
+    const localized = language && matchLocale(item.locales ?? [], [language]);
+    if (localized && paths.has(localized.path)) {
+      assets.set(item.path, { ...item, ...localized });
+      continue;
+    }
+    const variant = await selectVariant(item, paths);
+    assets.set(item.path, variant
+      ? { ...item, ...variant, mime_type: variant.mime_type ?? guessMimeFromPath(variant.path) }
+      : item);
+  }
+  return { assets, hashes };
+}
+
+async function selectVariant(item: AssetEntry, paths: Set<string>) {
+  const navigator = globalThis.navigator as Navigator & { connection?: { saveData?: boolean } };
+  const save = navigator?.connection?.saveData;
+  const density = globalThis.devicePixelRatio || 1;
+  const size = (asset: AssetEntry) => asset.size_bytes ?? Infinity;
+  const distance = (asset: AssetEntry) => Math.abs(density - parseFloat(asset.density ?? "1x"));
+  // Unrecognized formats, failed media queries and unavailable paths never
+  // displace the author's fallback. Use browser feature detection for codecs.
+  const candidates: AssetEntry[] = [];
+  for (const v of item.variants ?? []) {
+    if (!paths.has(v.path) || (v.media_conditions && !globalThis.matchMedia?.(v.media_conditions).matches)) continue;
+    if (v.formats?.length) {
+      const supported = await Promise.all(v.formats.map(async format => {
+        const mime = format.includes("/") ? format : "image/" + format;
+        if (/^image\/(png|jpeg|gif|svg\+xml)$/.test(mime)) return true;
+        if (mime.startsWith("image/") && typeof ImageDecoder !== "undefined") {
+          return ImageDecoder.isTypeSupported(mime).catch(() => false);
+        }
+        return typeof document !== "undefined" && Boolean(document.createElement("video").canPlayType(mime));
+      }));
+      if (!supported.some(Boolean)) continue;
+    }
+    candidates.push(v);
+  }
+  candidates.sort((a, b) => (save ? size(a) - size(b) : 0) ||
+    Number(Boolean(b.media_conditions)) - Number(Boolean(a.media_conditions)) ||
+    Number(Boolean(b.formats?.length)) - Number(Boolean(a.formats?.length)) ||
+    distance(a) - distance(b) || size(a) - size(b));
+  const best = candidates[0];
+  if (!best || (save && size(item) <= size(best))) return;
+  if (!save && !best.media_conditions && !best.formats?.length && best.density && distance(best) >= distance(item)) return;
+  return best;
 }

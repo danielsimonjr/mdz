@@ -21,7 +21,7 @@
 
 import { marked } from "marked";
 
-import { processDirectives } from "./directives.js";
+import { processDirectives, type DirectiveOptions } from "./directives.js";
 import type { CslEntry } from "./references.js";
 
 // ---------------------------------------------------------------------------
@@ -93,6 +93,10 @@ export interface RenderOptions {
    * fall back to it with a console warning.
    */
   citationStyle?: string;
+  /** Effective language of the selected locale or document. */
+  language?: string;
+  includes?: DirectiveOptions["includes"];
+  fragmentScheme?: string;
   /**
    * Archive entries (path → bytes) for resolving `::include[target=…]`.
    * When omitted, includes render as visible-miss markers — the
@@ -170,6 +174,9 @@ export function expandMarkdown(md: string, opts: Omit<RenderOptions, "resolveAss
   return processDirectives(md, {
     references: opts.references ?? {},
     citationStyle: opts.citationStyle,
+    language: opts.language,
+    includes: opts.includes,
+    fragmentScheme: opts.fragmentScheme,
     archiveEntries: opts.archiveEntries,
   });
 }
@@ -226,7 +233,49 @@ function sanitizeHtml(html: string, opts: RenderOptions): string {
     );
   }
   walk(body, opts);
+  applyBlockAttributes(body);
   return body.innerHTML;
+}
+
+/** Apply only sanitized id/class attributes, never event handlers or styles. */
+function applyBlockAttributes(body: HTMLElement) {
+  for (const marker of body.querySelectorAll("div.mdz-attributes")) {
+    const block = marker.nextElementSibling;
+    if (block) {
+      const aligned = Array.from(block.classList).some(c => c.startsWith("align-"));
+      for (const cls of marker.classList) {
+        if (cls !== "mdz-attributes" && !(aligned && cls.startsWith("align-"))) block.classList.add(cls);
+      }
+      if (marker.id && !block.id) block.id = marker.id;
+    }
+    marker.remove();
+  }
+  const labels = "figure.mdz-fig,figure.mdz-tab,div.mdz-eq";
+  for (const wrapper of body.querySelectorAll(labels)) {
+    const block = wrapper.nextElementSibling;
+    if (block && !block.matches(labels + ",h1,h2,h3,h4,h5,h6")) wrapper.append(block);
+  }
+  const lists = body.querySelectorAll("nav.mdz-toc > :is(ol,ul)");
+  if (!lists.length) return;
+  const seen = new Set(Array.from(body.querySelectorAll("[id]"), node => node.id));
+  for (const h of body.querySelectorAll("h1,h2,h3,h4,h5,h6")) {
+    if (!h.id) {
+      const slug = h.textContent?.toLowerCase().replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, "").trim().replace(/\s+/g, "-") || "section";
+      let id = slug;
+      for (let n = 1; seen.has(id); n++) id = slug + "-" + n;
+      seen.add(id);
+      h.id = id;
+    }
+    for (const list of lists) {
+      if (Number(h.tagName[1]) > Number(list.className.slice(6))) continue;
+      const item = body.ownerDocument.createElement("li");
+      const link = body.ownerDocument.createElement("a");
+      link.setAttribute("href", "#" + h.id);
+      link.textContent = h.textContent;
+      item.append(link);
+      list.append(item);
+    }
+  }
 }
 
 /**
@@ -252,7 +301,6 @@ const DROP_CONTENTS_TAGS: ReadonlySet<string> = new Set([
 function walk(node: Element, opts: RenderOptions): void {
   // Iterate over a snapshot — we may remove children during walk.
   const children = Array.from(node.children);
-  let hoistedAny = false;
   for (const child of children) {
     const tag = child.tagName.toLowerCase();
     if (ALLOWED_TAGS.has(tag)) {
@@ -262,22 +310,27 @@ function walk(node: Element, opts: RenderOptions): void {
     }
     const parent = child.parentNode;
     if (!parent) continue;
-    if (DROP_CONTENTS_TAGS.has(tag)) {
+    if (tag === "input" && child.getAttribute("type") === "checkbox" && child.hasAttribute("disabled")) {
+      // Preserve GFM task state without adding interactive form elements.
+      const state = child.ownerDocument.createElement("span");
+      const checked = child.hasAttribute("checked");
+      state.setAttribute("role", "img");
+      state.setAttribute("aria-label", checked ? "Completed" : "Pending");
+      state.textContent = checked ? "☑" : "☐";
+      parent.replaceChild(state, child);
+    } else if (DROP_CONTENTS_TAGS.has(tag)) {
       // Drop element AND all descendants — "hoist children" on a
       // <script>/<svg>/etc. would re-expose the attack surface.
       parent.removeChild(child);
     } else {
       // Safe hoist: remove the element, keep its children.
+      walk(child, opts);
       while (child.firstChild) {
         parent.insertBefore(child.firstChild, child);
       }
       parent.removeChild(child);
-      hoistedAny = true;
     }
   }
-  // Re-walk once if we promoted any children so disallowed descendants
-  // (e.g., <mi xlink:href="javascript:...">) still get processed.
-  if (hoistedAny) walk(node, opts);
 }
 
 function sanitizeAttributes(
@@ -312,14 +365,19 @@ function sanitizeAttributes(
     }
     // URL attributes — rewrite to blob URL for archive-relative paths,
     // drop dangerous protocols (javascript:, data: with HTML, etc.).
-    if (opts.deferMedia && ["img", "video", "audio"].includes(tag) &&
-        (name === "src" || name === "poster") && /^assets\//.test(attr.value)) {
+    if (tag === "a" && name === "href" && !/^(?:#|[a-z][\w+.-]*:)/i.test(attr.value.trim())) {
+      // Never navigate the viewer to executable content in an archive.
+      el.setAttribute("download", "");
+    }
+    if (opts.deferMedia && ["img", "video", "audio", "track", "source", "a"].includes(tag) &&
+        (name === "src" || name === "poster" || name === "href") && /^assets\//.test(attr.value)) {
       el.removeAttribute(attr.name);
       el.setAttribute("data-mdz-" + name, attr.value);
       continue;
     }
     if (isUrlAttr(name)) {
-      const rewritten = rewriteUrl(attr.value, opts);
+      const rewritten = name === "srcset" ? rewriteSrcset(attr.value, opts) :
+        rewriteUrl(attr.value, opts, name === "href");
       if (rewritten === null) el.removeAttribute(attr.name);
       else el.setAttribute(attr.name, rewritten);
     }
@@ -352,42 +410,12 @@ function isUrlAttr(name: string): boolean {
 function rewriteUrl(
   url: string,
   opts: RenderOptions,
+  link = false,
 ): string | null {
   const trimmed = url.trim();
-  if (!trimmed) return null;
-
-  // Disallow dangerous schemes outright. data: is permitted only for
-  // image/* since many Markdown pipelines embed inline images that way,
-  // but even that is debatable — we err on the safe side and strip.
-  const lower = trimmed.toLowerCase();
-  if (
-    lower.startsWith("javascript:") ||
-    lower.startsWith("vbscript:") ||
-    lower.startsWith("file:") ||
-    lower.startsWith("data:")
-  ) {
-    return null;
-  }
-
-  // Absolute URL — pass through.
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) || trimmed.startsWith("//")) {
-    return trimmed;
-  }
-  // Fragment (same-page anchor) — pass through.
-  if (trimmed.startsWith("#")) return trimmed;
-  // mailto:, tel:, etc. — pass through specific safe opaque schemes.
-  if (
-    lower.startsWith("mailto:") ||
-    lower.startsWith("tel:") ||
-    lower.startsWith("sms:")
-  ) {
-    return trimmed;
-  }
-
-  // srcset is a comma-separated list; rewrite each url piece.
-  if (trimmed.includes(",") && /\s\d+[wx]/.test(trimmed)) {
-    return rewriteSrcset(trimmed, opts);
-  }
+  if (!trimmed || /[\x00-\x1f]/.test(trimmed)) return null;
+  if (link && /^(?:#|(?:https?|mdz):\/\/|(?:mailto|tel|sms):)/i.test(trimmed)) return trimmed;
+  if (/^(?:[a-z][\w+.-]*:|[\\/])/i.test(trimmed)) return null;
 
   // Archive-relative path — ask the caller to resolve.
   const blob = opts.resolveAsset(trimmed);
@@ -399,6 +427,7 @@ function rewriteSrcset(srcset: string, opts: RenderOptions): string {
     .split(",")
     .map((piece) => {
       const [u, descriptor = ""] = piece.trim().split(/\s+/, 2);
+      if (descriptor && !/^\d+(?:\.\d+)?[wx]$/.test(descriptor)) return "";
       const rewritten = rewriteUrl(u, opts);
       return rewritten ? `${rewritten} ${descriptor}`.trim() : "";
     })

@@ -6,7 +6,7 @@ export function observeMedia(
   let active = true;
   const urls = new Set<string>();
   const pending = new Map<string, Promise<string | null>>();
-  async function load(node: Element, key: "src" | "poster") {
+  async function load(node: Element, key: "src" | "poster" | "href") {
     const path = node.getAttribute("data-mdz-" + key);
     if (!path) return;
     node.removeAttribute("data-mdz-" + key);
@@ -31,6 +31,9 @@ export function observeMedia(
   function reveal(node: Element) {
     void load(node, "src");
     void load(node, "poster");
+    void load(node, "href");
+    // A track or source has no layout box of its own to observe.
+    node.querySelectorAll("track[data-mdz-src],source[data-mdz-src],img[data-mdz-src]").forEach(child => void load(child, "src"));
   }
   const observer = typeof IntersectionObserver === "undefined" ? null :
     new IntersectionObserver((items) => {
@@ -40,9 +43,10 @@ export function observeMedia(
         reveal(item.target);
       }
     });
-  host.querySelectorAll("[data-mdz-src],[data-mdz-poster]").forEach((node) => {
-    if (observer) observer.observe(node);
-    else reveal(node);
+  host.querySelectorAll("[data-mdz-src],[data-mdz-poster],[data-mdz-href]").forEach((node) => {
+    const target = node.closest("video,audio,picture") ?? node;
+    if (observer) observer.observe(target);
+    else reveal(target);
   });
   return () => {
     active = false;

@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p tsconfig.main.json"
   },
   "dependencies": {
+    "@mdz-format/validation": "0.1.0",
     "@codemirror/commands": "^6.5.0",
     "@codemirror/lang-markdown": "^6.2.5",
     "@codemirror/language": "^6.10.2",
@@ -41,6 +42,6 @@
   },
   "comment-optional-deps": "The core tests can run without native editor dependencies. Install the optional packages for desktop builds and Electron UI tests. Variant encoding degrades gracefully when sharp is unavailable.",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   }
 }

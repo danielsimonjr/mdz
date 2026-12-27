@@ -1,6 +1,7 @@
 """Offline interchange between MDZ and single-file Overleaf LaTeX projects."""
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -33,7 +34,8 @@ def read_figures(archive, ast):
     for name in sorted(set(figures(ast))):
         path = PurePosixPath(name)
         if (not IMAGE.fullmatch(name) or path.is_absolute() or ".." in path.parts
-                or str(path) != name or any(p.startswith(".") for p in path.parts)):
+                or str(path) != name or len(name) > 255
+                or any(p.startswith(".") or p.endswith(".") for p in path.parts)):
             raise ValueError(f"Expected relative PNG, JPEG or PDF figure path: {name}")
         files[name] = archive.read(name)
     return files
@@ -82,6 +84,15 @@ def import_project(path, main, title):
             raise ValueError("Flatten included TeX files before import")
         ast = json.loads(pandoc(source, "-f", "latex", "-t", "json"))
         files = read_figures(archive, ast)
+    # An imported figure can already be under a reserved MDZ prefix.
+    def order(name):
+        if name.startswith("styles/"):
+            return (0, 0, name)
+        if name.startswith(("assets/data/", "assets/fonts/")):
+            return (1, 0, name)
+        return (2, len(files[name]), name)
+
+    files = {name: files[name] for name in sorted(files, key=order)}
     markdown = pandoc(json.dumps(ast).encode(), "-f", "json", "-t", "markdown", "--wrap=none")
     if not markdown.strip():
         raise ValueError("Empty document after LaTeX conversion")
@@ -94,9 +105,14 @@ def import_project(path, main, title):
         "mdz_version": "2.0.0",
         "document": {"id": str(uuid.uuid4()), "title": title, "created": now, "modified": now},
         "content": {"entry_point": "document.md", "encoding": "UTF-8"},
-        "assets": {"images": [{"path": name} for name in files]},
+        "assets": {"images": [
+            {"path": name, "size_bytes": len(data),
+             "content_hash": "sha256:" + hashlib.sha256(data).hexdigest()}
+            for name, data in files.items()
+        ]},
         "custom": {"import_source": {"kind": "overleaf", "path": main}},
     }
+    manifest["document"]["content_id"] = "sha256:" + hashlib.sha256(markdown).hexdigest()
     if any(names):
         manifest["document"]["authors"] = [{"name": name} for name in names if name]
     return {"manifest.json": json.dumps(manifest, indent=2).encode(),

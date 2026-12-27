@@ -143,11 +143,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
             .collect();
         let mut secmap = Map::new();
-        secmap.insert("signatures".into(), Value::Array(sigs));
+        if !sigs.is_empty() {
+            secmap.insert("signatures".into(), Value::Array(sigs));
+        }
+        insert_opt(&mut secmap, "signature", &sec.signature);
         insert_opt(&mut secmap, "permissions", &sec.permissions);
         if let Some(ic) = &sec.integrity {
             let mut io = Map::new();
-            io.insert("algorithm".into(), json!(ic.algorithm));
+            insert_opt(&mut io, "algorithm", &ic.algorithm);
             insert_opt(&mut io, "manifest_checksum", &ic.manifest_checksum);
             secmap.insert("integrity".into(), Value::Object(io));
         }

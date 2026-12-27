@@ -137,77 +137,31 @@ def mdz_to_pdf(mdz_path, output_path):
 
 ### Schema Validation
 
-Validate manifest against the JSON schema:
+Use the schema distributed with the [v2.0 specification](../spec/MDZ_FORMAT_SPECIFICATION_v2.0.md).
+For earlier inputs follow the [compatibility rules](../spec/compatibility.md).
+This example expects a normalized v2.0 manifest and a repository checkout.
 
 ```python
-import jsonschema
+import json
+from pathlib import Path
+from jsonschema import Draft202012Validator, FormatChecker
 
-MDZ_MANIFEST_SCHEMA = {
-    "type": "object",
-    "required": ["mdz_version", "document", "content"],
-    "properties": {
-        "mdz_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
-        "document": {
-            "type": "object",
-            "required": ["id", "title", "created", "modified"],
-            "properties": {
-                "id": {"type": "string", "format": "uuid"},
-                "title": {"type": "string", "minLength": 1},
-                "created": {"type": "string", "format": "date-time"},
-                "modified": {"type": "string", "format": "date-time"}
-            }
-        },
-        "content": {
-            "type": "object",
-            "properties": {
-                "entry_point": {"type": "string", "default": "document.md"}
-            }
-        }
-    }
-}
+schema = json.loads(Path("spec/manifest-v2.schema.json").read_text(encoding="utf-8"))
+validator = Draft202012Validator(schema, format_checker=FormatChecker())
 
 def validate_manifest(manifest):
-    jsonschema.validate(manifest, MDZ_MANIFEST_SCHEMA)
+    validator.validate(manifest)
 ```
 
 ### Structural Validation
 
-```python
-def validate_structure(mdz_path):
-    issues = []
+Check paths before extraction. Compare physical header offsets for §10.2,
+resolve every declared entry point and asset, and verify digests against
+the uncompressed bytes. The [implementation guide](implementation-guide.md)
+shows the shared validation APIs. The CLI supports these checks directly.
 
-    with zipfile.ZipFile(mdz_path, 'r') as mdz:
-        names = set(mdz.namelist())
-
-        # Required files
-        if 'manifest.json' not in names:
-            issues.append(('error', 'Missing manifest.json'))
-            return issues
-
-        manifest = json.loads(mdz.read('manifest.json'))
-        entry = manifest.get('content', {}).get('entry_point', 'document.md')
-
-        if entry not in names:
-            issues.append(('error', f'Missing entry point: {entry}'))
-
-        # Asset integrity
-        for asset in manifest.get('assets', []):
-            path = asset['path']
-            if path not in names:
-                issues.append(('error', f'Missing asset: {path}'))
-            elif 'hash' in asset:
-                actual_hash = hash_file(mdz.read(path))
-                if actual_hash != asset['hash']:
-                    issues.append(('error', f'Hash mismatch: {path}'))
-
-        # Path conventions
-        for name in names:
-            if '\\' in name:
-                issues.append(('warning', f'Backslash in path: {name}'))
-            if len(name) > 255:
-                issues.append(('warning', f'Path too long: {name}'))
-
-    return issues
+```sh
+bun cli/src/index.ts validate examples/v2/comprehensive.mdz
 ```
 
 ### Content Validation
@@ -249,7 +203,7 @@ def extract_metadata(mdz_path):
         doc = manifest['document']
 
         # Get content for full-text search
-        entry = manifest.get('content', {}).get('entry_point', 'document.md')
+        entry = manifest['content']['entry_point']
         content = mdz.read(entry).decode('utf-8')
 
         # Extract plain text (strip markdown)
@@ -493,4 +447,4 @@ def main():
 
 - [Implementation Guide](implementation-guide.md) - For building readers/writers
 - [Format Internals](format-internals.md) - Deep technical details
-- [Full Specification](../spec/MDZ_FORMAT_SPECIFICATION.md) - Authoritative reference
+- [Full Specification](../spec/MDZ_FORMAT_SPECIFICATION_v2.0.md) - Authoritative reference

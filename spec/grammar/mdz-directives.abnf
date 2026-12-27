@@ -20,14 +20,12 @@
 ;   - paragraphs, headings, lists, fenced code, raw HTML
 ;   - inline emphasis, links, images, code spans
 ;
-; Versioning: this grammar targets the **in-progress v2.1 revision** of
-; the MDZ specification. The current shipped spec is v2.0 (README badge
-; and CHANGELOG); v2.1 is scheduled for Phase 1/2 of ROADMAP.md and adds
-; ::cite / ::ref / ::fig / ::eq / ::tab as labelable blocks. Until v2.1
-; is published, a v2.0-only parser may treat these directives as unknown
-; and fall through per the v2.0 generic-inline-directive path. Parsers
-; advertising v2.1 conformance MUST enforce the normative constraints
-; at the bottom of this file.
+; Versioning: v2.0 with proposed v2.1 extensions. Labelable blocks and
+; inline references/citations are v2.1 only. The v2.0 grammar treats those
+; names as generic directives. Rules for v2.1 do not constrain v2.0.
+; Apply the grammar to decoded Unicode scalar values. Normalize CRLF to LF
+; and supply a final LF for an unterminated last line during parsing only.
+; Digest calculations always use the original bytes.
 ;
 ; ============================================================================
 
@@ -39,7 +37,6 @@ document      = *block
 
 block         = container-block
               / cell-block
-              / output-block         ; illegal at top level, valid inside cell-block
               / include-directive
               / labeled-block
               / inline-directive
@@ -66,9 +63,10 @@ shorthand-align = WS "{:." ident "}" WS LF
 ; Attribute body grammar (shared by block-attr and directive brace bodies)
 ; ----------------------------------------------------------------------------
 
-attr-body     = attr-item *( 1*WS attr-item )
+attr-body     = attr-item *( 1*SP attr-item )
 
-attr-item     = class-item / id-item / kv-item
+attr-item     = class-item / id-item / kv-item / bool-item
+bool-item     = ident                 ; e.g. controls, equivalent to controls=true
 
 class-item    = "." ident
 id-item       = "#" ident
@@ -80,8 +78,8 @@ value         = quoted-string / unquoted-value
 quoted-string = DQUOTE *qchar DQUOTE
               / SQUOTE *schar SQUOTE
 
-qchar         = %x20-21 / %x23-5B / %x5D-7E / escape   ; no raw "
-schar         = %x20-26 / %x28-5B / %x5D-7E / escape   ; no raw '
+qchar         = %x20-21 / %x23-5B / %x5D-7E / non-ascii / escape   ; no raw "
+schar         = %x20-26 / %x28-5B / %x5D-7E / non-ascii / escape   ; no raw '
 
 escape        = "\" ( DQUOTE / SQUOTE / "\" / "/" / "b" / "f" / "n" / "r" / "t" )
 
@@ -112,7 +110,7 @@ container-close = WS 3*":" WS LF
 ; immediately after (ignoring blank lines), then zero or more ::output
 ; blocks, each of which may have its own fenced block or rely on `src`.
 
-cell-block     = cell-open blank-lines fenced-source blank-lines *output-block
+cell-block     = cell-open blank-lines fenced-source *( blank-lines output-block )
 
 cell-open      = WS "::cell" [ "{" attr-body "}" ] WS LF
 
@@ -122,7 +120,7 @@ fenced-source  = fence-open *content-line fence-close
 fence-open     = WS "```" [ ident ] WS LF          ; language optional
 fence-close    = WS "```" WS LF
 
-content-line   = *VCHAR LF
+content-line   = *( VCHAR / SP / non-ascii ) LF  ; stop at the closing fence
 
 ; ----------------------------------------------------------------------------
 ; Cell output blocks (valid only after a cell's fenced-source)
@@ -195,7 +193,7 @@ commonmark-table = commonmark-block
 
 inline-directive = WS "::" ident [ "[" label "]" ] [ "{" attr-body "}" ] WS LF
 
-label            = *( ALPHA / DIGIT / SP / "-" / "_" / "." / "," / ":" )
+label            = *( SP / %x21-5C / %x5E-7E / non-ascii ) ; no closing bracket
 
 ; ----------------------------------------------------------------------------
 ; Cross-references and citations (v2.1 — also appear inline in paragraphs)
@@ -219,10 +217,13 @@ cite-keys      = ident *( "," WS ident )
 ; CommonMark delegation
 ; ----------------------------------------------------------------------------
 
-; Everything not matched by the productions above is delegated to the
+; The reserved names ::cell, ::output and ::include take precedence over
+; generic directives. A malformed reserved directive cannot silently fall
+; through to prose. ::output is only valid inside a cell.
+; Everything else not matched by the productions above is delegated to the
 ; CommonMark parser. This grammar does not re-specify CommonMark.
 
-commonmark-block = *VCHAR LF   ; placeholder; real parser delegates
+commonmark-block = *( VCHAR / SP / non-ascii ) LF   ; placeholder; real parser delegates
 
 ; ----------------------------------------------------------------------------
 ; Whitespace / helpers
@@ -235,6 +236,7 @@ LF             = %x0A / %x0D.0A       ; LF or CRLF
 
 ALPHA          = %x41-5A / %x61-7A
 DIGIT          = %x30-39
+non-ascii      = %x80-D7FF / %xE000-10FFFF
 VCHAR          = %x21-7E              ; visible ASCII
 DQUOTE         = %x22                 ; "
 SQUOTE         = %x27                 ; '

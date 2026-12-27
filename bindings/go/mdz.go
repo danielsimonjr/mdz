@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -38,6 +40,21 @@ func read(file *zip.File, max int64) ([]byte, error) {
 	return data, nil
 }
 
+var supportedVersion = regexp.MustCompile(`^(1\.(0|[1-9][0-9]*)|2\.0)\.(0|[1-9][0-9]*)$`)
+
+func validPath(path string) bool {
+	if !fs.ValidPath(path) || utf8.RuneCountInString(path) > 255 ||
+		strings.ContainsAny(path, "<>:\"|?*\\") || strings.IndexFunc(path, unicode.IsControl) >= 0 {
+		return false
+	}
+	for _, part := range strings.Split(path, "/") {
+		if strings.HasSuffix(part, " ") || strings.HasSuffix(part, ".") {
+			return false
+		}
+	}
+	return true
+}
+
 // Open reads a local file without extracting any entries to disk.
 func Open(path string) (Document, error) {
 	archive, err := zip.OpenReader(path)
@@ -50,6 +67,9 @@ func Open(path string) (Document, error) {
 	}
 	files := make(map[string]*zip.File)
 	for _, file := range archive.File {
+		if !validPath(strings.TrimSuffix(file.Name, "/")) {
+			return Document{}, errors.New("unsafe archive path")
+		}
 		if files[file.Name] != nil {
 			return Document{}, fmt.Errorf("duplicate entry %q", file.Name)
 		}
@@ -71,21 +91,23 @@ func Open(path string) (Document, error) {
 		value = legacy
 	}
 	var doc Document
-	if json.Unmarshal(value, &doc.Version) != nil || strings.TrimSpace(doc.Version) == "" {
+	if json.Unmarshal(value, &doc.Version) != nil || !supportedVersion.MatchString(doc.Version) {
 		return Document{}, errors.New("invalid version")
 	}
 	var content map[string]json.RawMessage
 	if json.Unmarshal(fields["content"], &content) != nil || content == nil {
 		return Document{}, errors.New("invalid content")
 	}
-	doc.EntryPoint = "document.md"
+	if strings.HasPrefix(doc.Version, "1.") {
+		doc.EntryPoint = "document.md"
+	}
 	if entry, ok := content["entry_point"]; ok {
 		if string(entry) == "null" || json.Unmarshal(entry, &doc.EntryPoint) != nil {
 			return Document{}, errors.New("invalid entry point")
 		}
 	}
 	name := doc.EntryPoint
-	if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, ":\\\x00") {
+	if !validPath(name) || name == "manifest.json" {
 		return Document{}, errors.New("unsafe entry point")
 	}
 	body, err := read(files[name], 16<<20)

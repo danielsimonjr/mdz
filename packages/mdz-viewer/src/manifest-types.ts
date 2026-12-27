@@ -37,6 +37,7 @@ export interface DocumentInfo {
   accessibility?: {
     summary?: string;
     features?: string[];
+    content_warnings?: string[];
     hazards?: string[];
     api_compliance?: string[];
   };
@@ -55,6 +56,7 @@ export interface ContentConfig {
    * warning.
    */
   citation_style?: string;
+  includes?: Array<{ id: string; target: string; content_hash?: string; trusted?: boolean }>;
   locales?: {
     default: string;
     available: Array<{
@@ -68,14 +70,42 @@ export interface ContentConfig {
     id: string;
     entry_point: string;
     audience?: string;
+    title?: string;
   }>;
 }
 
-export interface AssetEntry {
+export interface AssetVariant {
   path: string;
-  mime_type: string;
+  mime_type?: string;
   size_bytes?: number;
   content_hash?: string;
+  media_conditions?: string;
+  formats?: string[];
+  density?: string;
+}
+
+export interface AssetEntry extends AssetVariant {
+  variants?: AssetVariant[];
+  locales?: Array<{ tag: string; path: string; alt_text?: string }>;
+  accessibility?: {
+    long_description?: string;
+    long_description_path?: string;
+    extended_descriptions?: string;
+    audio_description_track?: string;
+    sign_language_track?: string;
+    tactile_alternative?: string;
+    sonification?: string;
+    mathml?: string;
+    transcript?: string;
+  };
+  transcript?: string;
+  captions?: Array<{
+    path: string;
+    language?: string;
+    label?: string;
+    kind?: string;
+    default?: boolean;
+  }>;
   checksum?: string;
   alt_text?: string;
   title?: string;
@@ -87,6 +117,12 @@ export interface AssetEntry {
 export interface Manifest {
   mdz_version: string;
   document: DocumentInfo;
+  rendering?: { fragment_scheme?: string };
+  security?: {
+    integrity?: { manifest_checksum?: string };
+    signature?: { signed_by?: string };
+    signatures?: Array<{ signer: { name: string }; scope?: string; role: string }>;
+  };
   content: ContentConfig;
   assets?: {
     images?: AssetEntry[];

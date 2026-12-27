@@ -96,22 +96,16 @@ test('runChecks: fails on missing document.id', () => {
 // Integrity checksum
 // ---------------------------------------------------------------------------
 
-test('runChecks: passes integrity when hash matches', () => {
-    const manifestBytes = Buffer.from('{"mdz_version":"2.0.0"}', 'utf8');
-    const declaredHash = sha256Hex(manifestBytes);
-    // Mutate a deep copy of the manifest to declare the integrity; the
-    // VERIFIED bytes are the SAME ones we hash, so the check passes.
+test('runChecks: verifies the v2 canonical manifest, excluding only manifest_checksum', () => {
     const manifest = mkManifest({
-        security: { integrity: { algorithm: 'sha256', manifest_checksum: `sha256:${declaredHash}` } },
+        security: { integrity: { algorithm: 'sha256' } },
     });
-    // Note: we pass the DECLARED-ABOUT bytes (the actual manifest shape
-    // matters only for structural checks; the integrity check hashes
-    // whatever bytes we pass as `manifestBytes`).
-    const report = runChecks(manifest, manifestBytes, [], defaultTrust, noOpts);
-    assert.ok(
-        report.passes.some((p) => p.includes('integrity')),
-        JSON.stringify(report),
-    );
+    const canonical = '{"content":{"entry_point":"document.md"},"document":{"created":"2026-01-01T00:00:00Z","id":"00000000-0000-4000-8000-000000000000","modified":"2026-01-01T00:00:00Z","title":"T"},"mdz_version":"2.0.0","security":{"integrity":{"algorithm":"sha256"}}}';
+    const checksum = 'sha256:' + sha256Hex(canonical);
+    manifest.security.integrity.manifest_checksum = checksum;
+    const report = runChecks(manifest, Buffer.from(JSON.stringify(manifest, null, 2)), [], defaultTrust, noOpts);
+    assert.ok(report.passes.some(p => p.includes('manifest_checksum verifies')), JSON.stringify(report));
+    assert.equal(manifest.security.integrity.manifest_checksum, checksum);
 });
 
 test('runChecks: fails integrity on hash mismatch', () => {

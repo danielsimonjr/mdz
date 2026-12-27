@@ -62,6 +62,9 @@ fn open_legacy_version_key() {
 fn reject_empty_or_ambiguous_versions() {
     for manifest in [
         MINIMAL_MANIFEST.replace("2.0.0", "  "),
+        MINIMAL_MANIFEST.replace("2.0.0", "3.0.0"),
+        MINIMAL_MANIFEST.replace("2.0.0", "2.1.0"),
+        MINIMAL_MANIFEST.replace("2.0.0", "2.0.01"),
         MINIMAL_MANIFEST.replace(r#""mdz_version""#, r#""mdx_version": "1.1.0", "mdz_version""#),
     ] {
         assert!(matches!(
@@ -515,12 +518,13 @@ fn role_enum_rejects_empty_string() {
 #[test]
 fn verify_methods_return_feature_disabled_without_flag() {
     let archive = Archive::open(&zip_with_manifest(MINIMAL_MANIFEST)).unwrap();
-    // All three verify methods must surface FeatureDisabled with the
+    // All verify methods must surface FeatureDisabled with the
     // correct method name. One assertion per method catches copy-paste
     // regressions that would otherwise only surface in one branch.
     let cases: &[(fn(&Archive) -> Result<(), Error>, &str)] = &[
         (|a| a.verify_integrity(), "verify_integrity"),
         (|a| a.verify_content_id(), "verify_content_id"),
+        (|a| a.verify_asset_hashes(), "verify_asset_hashes"),
         (|a| a.verify_signature_chain(), "verify_signature_chain"),
     ];
     for (call, expected_method) in cases {
@@ -558,4 +562,96 @@ fn security_metadata_survives_archive_open() {
     assert_eq!(signature.scope.as_deref(), Some("manifest-only"));
     assert_eq!(signature.canonicalization.as_deref(), Some("jcs"));
     assert_eq!(signature.certificate.as_deref(), Some("example"));
+}
+
+#[test]
+fn locale_case_and_variant_content() {
+    let mut manifest: serde_json::Value = serde_json::from_str(MINIMAL_MANIFEST).unwrap();
+    manifest["content"]["variants"] = serde_json::json!([{"id":"short","entry_point":"short.md"}]);
+    manifest["content"]["locales"] = serde_json::json!({
+        "default":"en",
+        "available":[{"tag":"en","entry_point":"document.md"},{"tag":"fr","entry_point":"fr.md"}]
+    });
+    let bytes = serde_json::to_vec(&manifest).unwrap();
+    let archive = Archive::open(&build_zip(&[
+        ("manifest.json", &bytes),
+        ("document.md", b"English"),
+        ("short.md", b"Summary"),
+        ("fr.md", b"Francais"),
+    ])).unwrap();
+    assert_eq!(archive.document_content(&["FR"]).unwrap(), "Francais");
+    assert_eq!(archive.variant_content("short").unwrap(), "Summary");
+    assert!(archive.variant_content("missing").is_err());
+    assert!(Archive::open(&zip_with_manifest(&manifest.to_string())).is_err());
+}
+
+#[cfg(feature = "verify")]
+#[test]
+fn cross_language_integrity_vectors() {
+    let vector: serde_json::Value =
+        serde_json::from_str(include_str!("../../../spec/integrity-vectors.json")).unwrap();
+    let files = &vector["files"];
+    let mut manifest = vector["manifest"].clone();
+    let open = |manifest: &serde_json::Value| {
+        Archive::open(&build_zip(&[
+            ("manifest.json", &serde_json::to_vec_pretty(manifest).unwrap()),
+            ("document.md", files["document.md"].as_str().unwrap().as_bytes()),
+            ("assets/data/example.csv", files["assets/data/example.csv"].as_str().unwrap().as_bytes()),
+        ])).unwrap()
+    };
+    let archive = open(&manifest);
+    archive.verify_integrity().unwrap();
+    archive.verify_content_id().unwrap();
+    archive.verify_asset_hashes().unwrap();
+    let duplicate = manifest.to_string().replace(
+        r#""amount":1.25"#,
+        r#""amount":7,"\u0061mount":1.25"#,
+    );
+    assert!(Archive::open(&zip_with_manifest(&duplicate)).is_err());
+    manifest["custom"]["amount"] = serde_json::json!(7);
+    assert!(open(&manifest).verify_integrity().is_err());
+    let mut reviewer = vector["previous_entry"].clone();
+    reviewer["prev_signature"] = vector["prev_signature"].clone();
+    manifest["security"]["signatures"] = serde_json::json!([vector["previous_entry"], reviewer]);
+    open(&manifest).verify_signature_chain().unwrap();
+    manifest["security"]["signature"] = serde_json::json!({"signed_by":"legacy"});
+    assert!(open(&manifest).verify_signature_chain().is_err());
+    manifest["assets"]["data"][0]["content_hash"] = manifest["document"]["content_id"].clone();
+    assert!(open(&manifest).verify_asset_hashes().is_err());
+}
+
+#[cfg(feature = "verify")]
+#[test]
+fn rejects_false_asset_addresses_and_conflicting_hashes() {
+    let archive = Archive::open(&build_zip(&[
+        ("manifest.json", MINIMAL_MANIFEST.as_bytes()),
+        ("document.md", b"Hello"),
+        ("assets/by-hash/sha256/0000000000000000000000000000000000000000000000000000000000000000.png", b"test"),
+    ])).unwrap();
+    assert!(archive.verify_asset_hashes().is_err());
+    let mut manifest: serde_json::Value = serde_json::from_str(MINIMAL_MANIFEST).unwrap();
+    manifest["assets"] = serde_json::json!({"data":[{
+        "path":"assets/data/test.txt",
+        "content_hash":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        "checksum":"sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    }]});
+    let bytes = serde_json::to_vec(&manifest).unwrap();
+    let archive = Archive::open(&build_zip(&[
+        ("manifest.json", &bytes),
+        ("document.md", b"Hello"),
+        ("assets/data/test.txt", b"abc"),
+    ])).unwrap();
+    assert!(archive.verify_asset_hashes().is_err());
+}
+
+#[cfg(feature = "verify")]
+#[test]
+fn python_reference_archive_verifies() {
+    let archive = Archive::open(include_bytes!("../../../examples/v2/comprehensive.mdz")).unwrap();
+    archive.verify_integrity().unwrap();
+    archive.verify_content_id().unwrap();
+    archive.verify_asset_hashes().unwrap();
+    archive.verify_signature_chain().unwrap();
+    assert!(archive.document_content(&["ja-jp"]).unwrap().contains("総合デモ"));
+    assert!(archive.variant_content("short").unwrap().contains("Executive Summary"));
 }

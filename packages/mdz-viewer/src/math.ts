@@ -28,6 +28,7 @@
 
 import katex from "katex";
 
+import { shieldCode } from "./literals.js";
 import { escapeHtml } from "./escape.js";
 
 import { DISPLAY_MATH, INLINE_MATH } from "./math-patterns.js";
@@ -42,9 +43,10 @@ export function processMath(md: string): string {
   // Fast path: no `$` at all means no math to process.
   if (!md.includes("$")) return md;
 
-  let out = md.replace(DISPLAY_MATH, (_, tex) => renderDisplay(tex));
+  const { masked, restore } = shieldCode(md);
+  let out = masked.replace(DISPLAY_MATH, (_, tex) => renderDisplay(tex));
   out = out.replace(INLINE_MATH, (_, tex) => renderInline(tex));
-  return out;
+  return restore(out);
 }
 
 function renderInline(tex: string): string {

@@ -11,11 +11,20 @@ public struct Document {
     public let entryPoint: String
     public let markdown: String
 
+    private static func validPath(_ path: String) -> Bool {
+        let forbidden = CharacterSet(charactersIn: "<>:\"|?*\\")
+        return path.unicodeScalars.count <= 255 &&
+            !path.unicodeScalars.contains { forbidden.contains($0) || $0.value < 32 || (127...159).contains($0.value) } &&
+            !path.components(separatedBy: "/").contains { $0.isEmpty || $0.hasSuffix(" ") || $0.hasSuffix(".") }
+    }
+
     public init(url: URL) throws {
         let archive = try Archive(url: url, accessMode: .read)
         var files: [String: Entry] = [:]
         for entry in archive {
             guard files.count < 10_000 else { throw ReadError.limitExceeded }
+            let path = entry.path.hasSuffix("/") ? String(entry.path.dropLast()) : entry.path
+            guard Self.validPath(path) else { throw ReadError.unsafePath }
             guard files[entry.path] == nil else { throw ReadError.invalidEntry }
             files[entry.path] = entry
         }
@@ -39,13 +48,13 @@ public struct Document {
               let manifest = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
               (manifest["mdz_version"] == nil) != (manifest["mdx_version"] == nil),
               let version = (manifest["mdz_version"] ?? manifest["mdx_version"]) as? String,
-              !version.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              version.range(of: #"^(1\.(0|[1-9][0-9]*)|2\.0)\.(0|[1-9][0-9]*)\z"#, options: .regularExpression) != nil,
               let content = manifest["content"] as? [String: Any],
+              (content["entry_point"] != nil || version.hasPrefix("1.")),
               let path = (content["entry_point"] ?? "document.md") as? String else {
             throw ReadError.invalidManifest
         }
-        guard !path.contains(where: { ":\\\0".contains($0) }),
-              !path.components(separatedBy: "/").contains(where: { ["", ".", ".."].contains($0) }) else {
+        guard Self.validPath(path), path != "manifest.json" else {
             throw ReadError.unsafePath
         }
         guard let markdown = String(data: try read(path, limit: 16 << 20), encoding: .utf8) else {

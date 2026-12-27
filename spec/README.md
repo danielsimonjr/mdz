@@ -2,7 +2,7 @@
 
 | Version | Format | Manifest |
 | --- | --- | --- |
-| 2.0 draft | [Executable documents](MDZ_FORMAT_SPECIFICATION_v2.0.md) | [JSON Schema](manifest-v2.schema.json) |
+| 2.0.0-rc.1 | [Executable documents](MDZ_FORMAT_SPECIFICATION_v2.0.md) | [JSON Schema](manifest-v2.schema.json) |
 | 1.1 historical | [Alignment and attributes](MDZ_FORMAT_SPECIFICATION_v1.1.md) | [JSON Schema](manifest.schema.json) |
 | 1.0 historical | [Original container](MDZ_FORMAT_SPECIFICATION.md) | [Compatible 1.x schema](manifest.schema.json) |
 
@@ -10,6 +10,13 @@ Read the [compatibility rules](compatibility.md) before opening an older
 archive. See [grammar](grammar/README.md), [profiles](profiles/),
 [profile schema](profile.schema.json), [annotation signatures](annotations.md)
 and [extensions](extensions/) for implementation details.
+
+## Release candidate
+
+Review the [release notes and checklist](RELEASE-v2.0.md) and
+[known-answer integrity vector](integrity-vectors.json).
+[`@mdz-format/validation`](package.json) provides the portable schema,
+profile and archive checks used by repository tools.
 
 ## Change and release process
 

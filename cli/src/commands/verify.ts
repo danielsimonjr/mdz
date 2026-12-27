@@ -7,17 +7,16 @@
  *   1. Archive structure: manifest.json is valid JSON, required fields
  *      present, mdz_version recognized.
  *   2. Integrity: manifest.security.integrity.manifest_checksum matches
- *      the SHA-256 of the manifest bytes, if declared.
+ *      the digest of the canonical manifest excluding this field (§9.6).
  *   3. Signature chain (v2.0 §16):
  *      - At least one signature entry (if security.signatures declared).
- *      - Each entry i>0 has a prev_signature matching sha256(entry[i-1].signature).
+ *      - Each link uses the domain-separated hash of the previous entry (§16).
  *      - Each entry's signer has a DID in the trust policy's allowlist
  *        (or is accepted as "untrusted" with a warning).
- *      - Each entry's signature value cryptographically verifies against
- *        the resolved public key using the declared algorithm.
- *   4. Legacy singular signature (v1.1): verified separately with RS256.
+ *      - Signature values are unverified, and signed files fail closed.
+ *   4. Legacy singular signature (v1.1): detected but unverified.
  *   5. Content-hash verification: if document.content_id is declared,
- *      SHA-256 of the entry_point file MUST match.
+ *      the digest of the uncompressed entry_point file MUST match.
  *
  * Trust policy:
  *   - Default: warn on unknown signer DIDs, accept anyway (--trust-all).
@@ -50,6 +49,11 @@
 
 
 import fs from 'fs';
+import canonicalize from 'canonicalize';
+import { manifestErrors } from '@mdz-format/validation';
+import { legacyManifestErrors } from '@mdz-format/validation/legacy';
+import { archiveErrors, assetFiles, byHashDigest, contentFiles, digestHex, manifestChecksumBytes, parseManifest, validArchivePath } from '@mdz-format/validation/archive';
+import { localMembers } from '../lib/archive-output.js';
 import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import crypto from 'crypto';
@@ -75,9 +79,17 @@ async function verifyCommand(inputPath, options) {
         const manifestBytes = manifestEntry.getData();
         let manifest;
         try {
-            manifest = JSON.parse(manifestBytes.toString('utf8'));
+            manifest = parseManifest(manifestBytes);
+            const canonical = canonicalManifest(manifest);
+            const legacy = /^1\./.test(canonical.mdz_version);
+            const issues = legacy ? legacyManifestErrors(canonical) : manifestErrors(canonical);
+            if (issues.length) throw new Error(issues.join('; '));
+            const errors = archiveErrors(canonical, localMembers(entries), !legacy);
+            if (errors.length) throw new Error(errors.join('; '));
+            const decoder = new TextDecoder('utf-8', { fatal: true });
+            for (const file of contentFiles(canonical)) decoder.decode(zip.readFile(file.path));
         } catch (e) {
-            spinner.fail(chalk.red(`manifest.json parse error: ${e.message}`));
+            spinner.fail(chalk.red(`Invalid archive: ${e.message}`));
             process.exit(2);
         }
 
@@ -137,9 +149,7 @@ function runChecks(manifest, manifestBytes, entries, trustPolicy, options) {
         report.failures.push(error.message);
         return report;
     }
-    checkIntegrity(manifest, manifestBytes, report);
-    checkContentId(manifest, entries, report);
-    checkAssetHashes(manifest, entries, report);
+    verifyDigests(manifest, manifestBytes, entries, report);
     checkSignatures(manifest, trustPolicy, options, report);
 
     return report;
@@ -179,6 +189,13 @@ function checkStructure(manifest, report) {
     }
 }
 
+export function verifyDigests(manifest, manifestBytes, entries, report) {
+    checkIntegrity(manifest, manifestBytes, report);
+    checkContentId(manifest, entries, report);
+    checkAssetHashes(manifest, entries, report);
+    checkIncludeHashes(manifest, entries, report);
+}
+
 function checkIntegrity(manifest, manifestBytes, report) {
     const declared =
         manifest.security && manifest.security.integrity && manifest.security.integrity.manifest_checksum;
@@ -196,15 +213,21 @@ function checkIntegrity(manifest, manifestBytes, report) {
     // Only verify algorithms we can actually compute. Previously unknown
     // algorithms silently fell back to SHA-256, which would accidentally
     // pass for a lookalike hash of the right length. Reject explicitly.
-    const supportedAlgos = new Set(['sha256', 'sha512']);
+    const supportedAlgos = new Set(['sha256', 'sha512', 'blake3']);
     if (!supportedAlgos.has(algo)) {
         report.failures.push(
             `integrity.manifest_checksum uses unsupported algorithm: ${algo} ` +
-                `(supported: sha256, sha512; blake3 is spec'd but not yet verified by this CLI)`,
+                `(supported: sha256, sha512, blake3)`,
         );
         return;
     }
-    const hash = crypto.createHash(algo).update(manifestBytes).digest('hex');
+    // v2 covers the original keys (even for a legacy spelling), omitting
+    // only the digest itself. Keep v1's raw-byte reader unchanged.
+    let bytes = manifestBytes;
+    if (/^2\./.test(canonicalManifest(manifest).mdz_version)) {
+        bytes = manifestChecksumBytes(manifest);
+    }
+    const hash = digestHex(algo, bytes);
     if (hash === expected) {
         report.passes.push(`integrity.manifest_checksum verifies (${algo})`);
     } else {
@@ -230,62 +253,72 @@ function checkContentId(manifest, entries, report) {
     }
 }
 
-/**
- * Walk every `manifest.assets[<category>][]` entry, hash each
- * declared asset's bytes, and compare against the manifest's
- * `content_hash` field. Phase 4.6.9: previously the verify
- * command only checked the top-level `manifest_checksum` and
- * `document.content_id`; per-asset hashes were declared in the
- * manifest but never enforced, which left a real attack surface
- * (substitute an asset, leave the manifest untouched, and the
- * verifier would still pass the document).
- *
- * Each assets[<category>][] entry that declares both `path` and
- * `content_hash` gets verified. Entries without `content_hash`
- * are skipped (the field is SHOULD, not MUST) — surfaced as a
- * warning so a maintainer notices unsigned assets. Missing files
- * fail loudly because the manifest's promise didn't hold.
- */
 function checkAssetHashes(manifest, entries, report) {
-    const assets = manifest.assets;
-    if (!assets || typeof assets !== 'object') return;
     const entryByName = new Map();
-    for (const e of entries) entryByName.set(e.entryName, e);
-
-    let checked = 0;
-    let warnings = 0;
-    const failures = [];
-
-    for (const [category, items] of Object.entries(assets)) {
-        if (!Array.isArray(items)) continue;
-        for (const item of items) {
-            if (!item || typeof item !== 'object') continue;
-            const path = item.path;
-            const declared = item.content_hash;
-            if (!path) continue;
-            if (!declared) {
-                warnings++;
-                report.warnings.push(`asset ${category}/${path} missing content_hash (per spec §16, SHOULD declare)`);
-                continue;
-            }
-            const entry = entryByName.get(path);
-            if (!entry) {
-                failures.push(`asset ${path} declared in manifest but file is missing from archive`);
-                continue;
-            }
-            const result = verifyContentHash(declared, entry.getData());
-            if (result.ok) {
-                checked++;
-            } else {
-                failures.push(`asset ${path}: ${result.message}`);
-            }
-        }
+    for (const entry of entries) {
+        entryByName.set(entry.entryName, entry);
+        const digest = byHashDigest(entry.entryName);
+        if (!digest) continue;
+        const result = verifyContentHash(digest, entry.getData(), `content-addressed file ${entry.entryName}`);
+        if (!result.ok) report.failures.push(result.message);
     }
 
+    let checked = 0;
+    for (const { asset, kind } of assetFiles(manifest)) {
+        const path = asset.path;
+        if (!path) continue;
+        const entry = entryByName.get(path);
+        if (!entry) {
+            report.failures.push(`asset ${path} declared in manifest but file is missing from archive`);
+            continue;
+        }
+        if (!asset.content_hash && (kind === 'asset' || kind === 'variants')) {
+            report.warnings.push(`asset ${path} missing content_hash (§9)`);
+        }
+        // For v1.1 archives and transitional writers, verify the deprecated
+        // alias too. Never let a second declaration hide a bad digest.
+        for (const declared of new Set([asset.content_hash, asset.checksum])) {
+            if (!declared) continue;
+            const result = verifyContentHash(declared, entry.getData(), `asset ${path}`);
+            if (result.ok) checked++;
+            else report.failures.push(result.message);
+        }
+    }
     if (checked > 0) {
         report.passes.push(`asset content_hash verifies (${checked} asset${checked === 1 ? '' : 's'})`);
     }
-    for (const f of failures) report.failures.push(f);
+}
+
+/** §12.4 pins the complete file before fragment selection. Never fetch
+ * external dependencies when inspecting a local archive. */
+function checkIncludeHashes(manifest, entries, report) {
+    const includes = manifest.content?.includes;
+    if (!Array.isArray(includes)) return;
+    const byName = new Map();
+    for (const entry of entries) byName.set(entry.entryName, entry);
+    const pins = new Map();
+    for (const declaration of includes) {
+        if (typeof declaration?.target !== 'string') continue;
+        const [target] = declaration.target.split('#', 1);
+        const pin = declaration.content_hash;
+        if (pin && pins.has(target) && pins.get(target) !== pin) {
+            report.failures.push(`Conflicting include hashes: ${target}`);
+            continue;
+        }
+        if (pin) pins.set(target, pin);
+        if (/^(mdz|https):\/\//i.test(target)) {
+            if (pin) report.warnings.push(`External include digest not verified offline: ${target}`);
+            continue;
+        }
+        if (!validArchivePath(target) || target.endsWith('/') || !byName.has(target)) {
+            report.failures.push(`Invalid or missing local include: ${target}`);
+            continue;
+        }
+        if (!pin) continue;
+        const result = verifyContentHash(pin, byName.get(target).getData(), `include ${target}`);
+        if (result.ok) report.passes.push(`include ${target} verifies (${result.algo})`);
+        else report.failures.push(result.message);
+    }
 }
 
 function checkSignatures(manifest, trustPolicy, options, report) {
@@ -354,17 +387,7 @@ function sigChainPrevHashV2(prev) {
         signer_did: prev.signer && typeof prev.signer.did === 'string' ? prev.signer.did : '',
         timestamp: typeof prev.timestamp === 'string' ? prev.timestamp : '',
     };
-    // Lexicographic key order — JSON.stringify with a pre-sorted key
-    // list gives the canonical encoding without pulling in a JCS library.
-    // The four fields are all simple strings so JCS's other
-    // canonicalization rules (number-formatting, unicode normalization)
-    // do not apply.
-    const canonicalJson = JSON.stringify(canon, [
-        'algorithm',
-        'signature',
-        'signer_did',
-        'timestamp',
-    ]);
+    const canonicalJson = canonicalize(canon);
     const input = Buffer.concat([
         Buffer.from('mdz-sig-chain-v2|', 'utf8'),
         Buffer.from(canonicalJson, 'utf8'),
@@ -372,27 +395,21 @@ function sigChainPrevHashV2(prev) {
     return crypto.createHash('sha256').update(input).digest('hex');
 }
 
-function verifyContentHash(declared, contentBytes) {
+function verifyContentHash(declared, contentBytes, field = 'document.content_id') {
     const match = /^([a-z0-9]+):([a-f0-9]+)$/i.exec(declared);
     if (!match) {
-        return { ok: false, message: `document.content_id has invalid format: ${declared}` };
+        return { ok: false, message: `${field} has invalid format: ${declared}` };
     }
     const algoToken = match[1].toLowerCase();
     const expected = match[2].toLowerCase();
-    let algo;
-    if (algoToken === 'sha256') algo = 'sha256';
-    else if (algoToken === 'sha512') algo = 'sha512';
-    else if (algoToken === 'blake3')
-        return {
-            ok: false,
-            message: 'blake3 content_id verification not implemented in Node-crypto; run mdz verify under a runtime with blake3 support',
-        };
-    else return { ok: false, message: `unsupported content_id algorithm: ${algoToken}` };
-    const computed = crypto.createHash(algo).update(contentBytes).digest('hex');
+    if (!['sha256', 'sha512', 'blake3'].includes(algoToken)) {
+        return { ok: false, message: `unsupported ${field} algorithm: ${algoToken}` };
+    }
+    const computed = digestHex(algoToken, contentBytes);
     if (computed === expected) return { ok: true, algo: algoToken };
     return {
         ok: false,
-        message: `document.content_id mismatch: declared ${expected.slice(0, 12)}…, computed ${computed.slice(0, 12)}…`,
+        message: `${field} mismatch: declared ${expected.slice(0, 12)}…, computed ${computed.slice(0, 12)}…`,
     };
 }
 

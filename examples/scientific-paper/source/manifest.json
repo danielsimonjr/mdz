@@ -8,40 +8,64 @@
     "created": "2026-01-15T09:00:00Z",
     "modified": "2026-04-25T00:00:00Z",
     "license": "CC-BY-4.0",
-    "keywords": ["mdz", "scientific paper", "open access", "reproducible research"],
+    "keywords": [
+      "mdz",
+      "scientific paper",
+      "open access",
+      "reproducible research"
+    ],
     "authors": [
       {
         "name": "Jane Researcher",
-        "did": "did:web:example.edu/users/jane-researcher",
-        "orcid": "0000-0000-0000-0000",
-        "affiliation": "Example University",
-        "role": "corresponding_author"
+        "did": "did:web:example.org:users:jane-researcher",
+        "role": "corresponding_author",
+        "organization": "Example University"
       }
     ],
-    "profiles": ["scientific-paper-v1"],
     "accessibility": {
-      "features": ["alternativeText", "structuralNavigation", "readingOrder"],
-      "wcag_level": "AA"
-    }
+      "features": [
+        "structural-navigation",
+        "reading-order"
+      ],
+      "api_compliance": []
+    },
+    "profile": "https://mdz-format.org/profiles/scientific-paper/v1"
   },
-  "content": { "entry_point": "document.md" },
-  "references": { "path": "references.json", "format": "csl-json" },
+  "content": {
+    "entry_point": "document.md",
+    "extensions": [
+      "math",
+      "footnotes",
+      "cite",
+      "cross-reference",
+      "cell",
+      "bibliography",
+      "tables"
+    ],
+    "includes": []
+  },
   "assets": {
     "data": [
       {
         "path": "assets/data/series.csv",
         "mime_type": "text/csv",
-        "size_bytes": 28
+        "size_bytes": 16,
+        "content_hash": "sha256:e4f84908b07d320863cc21cdb629f99d1da897f92c1461525d27d46cf15e576d"
       }
     ]
   },
-  "kernels": {
-    "python": { "runtime": "pyodide", "version": "0.26.4" }
-  },
   "security": {
-    "integrity": {
-      "manifest_checksum": "sha256:placeholder-fill-via-mdz-create-or-mdz-sign"
-    },
-    "signatures": []
+    "permissions": {
+      "allow_scripts": false,
+      "allow_kernels": false
+    }
+  },
+  "interactivity": {
+    "kernels": [
+      {
+        "id": "python3",
+        "language": "python"
+      }
+    ]
   }
 }

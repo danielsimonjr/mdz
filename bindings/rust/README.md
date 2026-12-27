@@ -38,12 +38,9 @@ fn main() -> Result<(), mdz::Error> {
     // Integrity + content_id checks (requires `verify` feature, default).
     archive.verify_integrity()?;
     archive.verify_content_id()?;
+    archive.verify_asset_hashes()?;
 
-    // Signature-chain structural check — NOT cryptographic verification.
-    // Returns Ok(()) if the prev_signature hashes chain correctly, which
-    // catches insertion / reordering attacks but does NOT prove any entry
-    // was actually signed by the claimed signer's key. Crypto verification
-    // is Phase 3.2 scope.
+    // Verify the §16.3.1 links. This does not establish signer identity.
     archive.verify_signature_chain()?;
 
     Ok(())
@@ -69,24 +66,24 @@ integrate with `tracing` or `log` on the caller side.
   `size=1` header cannot bypass the ceiling.
 - **Path traversal:** rejects the whole archive if any entry has `..`,
   absolute path, drive letter, or NUL byte. No silent strip.
-- **Hash verification:** all three v2.0 spec algorithms supported —
+- **Hash verification** checks the §9.6 JCS manifest, unmodified primary
+  Markdown bytes and declared asset digests, including responsive variants
+  and content-addressed files. The supported algorithms are
   `sha256`, `sha512`, and `blake3` (256-bit default output, hex-
   encoded). All three gated behind the `verify` feature so a
   downstream with `default-features = false` truly sheds the crypto
   deps.
 - **No unsafe code:** `#![deny(unsafe_code)]`.
 
-## What this crate is NOT
+## Scope limits
 
 - **A writer.** Create archives via the `mdz` CLI (`cli/`) or the
   TypeScript SDK (`implementations/typescript/`). A Rust writer would
   duplicate validation logic; it's not worth the maintenance burden
   until someone has a concrete use case that the CLI can't serve.
 - **A cryptographic verifier.** `verify_signature_chain` checks
-  structural linkage (prev_signature hashes). Actual Ed25519/RS256/ES256
-  signature verification against resolved DID documents is Phase 3.2
-  work — the Node reference verifier (`cli/src/commands/verify.js`) has
-  the same limitation.
+  structural linkage (prev_signature hashes). Applications must separately
+  verify Ed25519, RS256 or ES256 signatures against trusted keys.
 - **A renderer.** MDZ archives render via the `<mdz-viewer>` web
   component or any Markdown pipeline. This crate hands you the
   parsed manifest + raw bytes; you bring the rendering layer.

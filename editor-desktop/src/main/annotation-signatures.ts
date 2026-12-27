@@ -1,7 +1,6 @@
 /** Detached JWS profile in spec/annotations.md. Keys never leave the main process. */
 import { createHash, createPrivateKey, createPublicKey, sign, verify, type KeyObject } from "node:crypto";
-import { zipSync } from "fflate";
-import { ArchiveSaveError, assertEditable, type OpenedArchive } from "./archive-io.js";
+import { ArchiveSaveError, assertEditable, zipOrdered, type OpenedArchive } from "./archive-io.js";
 
 const indexPath = "security/signatures.json";
 const typ = "mdz-annotation+jws";
@@ -130,5 +129,5 @@ export function appendAnnotation(opened: OpenedArchive, path: string, json: stri
     entries.set(indexPath, Buffer.from(JSON.stringify(index, null, 2)));
   }
   entries.set(path, bytes);
-  return { zip: zipSync(Object.fromEntries(entries)), annotationJson: bytes.toString("utf8") };
+  return { zip: zipOrdered(opened.manifest, entries), annotationJson: bytes.toString("utf8") };
 }

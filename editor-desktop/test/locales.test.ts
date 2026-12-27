@@ -98,10 +98,27 @@ describe("planAddLocale", () => {
   it("adds a new locale with a default path", () => {
     const r = planAddLocale(base, "es-ES");
     expect(r.newPath).toBe("document.es-ES.md");
-    const locales = (r.manifest.content as Record<string, unknown>).locales as {
-      available: Array<{ language: string; path: string }>;
-    };
-    expect(locales.available.map((e) => e.language)).toContain("es-ES");
+    expect(r.manifest.content).toMatchObject({
+      locales: {
+        default: "en-US",
+        available: [
+          { tag: "en-US", entry_point: "document.md" },
+          { tag: "es-ES", entry_point: "document.es-ES.md" },
+        ],
+      },
+    });
+  });
+
+  it("preserves localized metadata and rejects duplicate tags and path syntax", () => {
+    const original = { tag: "de", entry_point: "de/story.md", title: "Titel" };
+    const locales = { default: "de", fallback: ["de"], available: [original] };
+    const m = { content: { entry_point: "de/story.md", locales } };
+    const r = planAddLocale(m, "es");
+    expect(r.manifest.content).toEqual({ ...m.content, locales: {
+      ...locales, available: [original, { tag: "es", entry_point: "document.es.md" }],
+    } });
+    expect(() => planAddLocale(m, "DE")).toThrow(/already/);
+    expect(() => planAddLocale(m, "../de")).toThrow(/Invalid/);
   });
 
   it("does not mutate the input manifest", () => {
@@ -112,6 +129,14 @@ describe("planAddLocale", () => {
 
   it("rejects duplicates", () => {
     expect(() => planAddLocale(base, "en-US")).toThrow(/already/);
+  });
+
+  it("protects the source file even if the default locale has another path", () => {
+    const m = { content: {
+      entry_point: "document.es.md",
+      locales: { default: "en", available: [{ tag: "en", entry_point: "intro.md" }] },
+    } };
+    expect(() => planAddLocale(m, "es")).toThrow(/path already in use/);
   });
 
   it("creates locales block when manifest had none", () => {
