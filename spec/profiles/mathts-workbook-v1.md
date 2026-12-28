@@ -17,6 +17,10 @@ resources. The identifiers are stable names. Readers MUST NOT fetch a
 profile, schema, kernel, image or other resource to process this archive.
 The terms MUST, MUST NOT, SHOULD and MAY follow the MDZ specification.
 
+For examples and documentation, visit the
+[MDZ Format workbook page](https://danielsimonjr.com/mdz-format/#mathts).
+The public website may move without changing the profile identifier.
+
 ## Archive
 
 The file extension is `.mdz`. Use the MDZ media type
@@ -104,8 +108,10 @@ a mapping with an explicit `cells` list, which MAY be empty. Accept an
 omitted `version` as the v1 default or the exact string `"1.0"`. Reject
 `mtsw_version`, numeric versions and any other version.
 
-Use the YAML core schema with merge keys disabled. Reject aliases,
-duplicate keys, parser warnings and errors, and the keys `__proto__`,
+Parse exactly one YAML document using the core schema with merge keys
+disabled. Mapping keys MUST be scalars and unique after conversion to
+property names (null becomes the empty string, otherwise use ECMAScript
+`String`). Reject aliases, parser warnings and errors, and the keys `__proto__`,
 `prototype` and `constructor` at any depth. Apply the same checks to
 embedded chart specifications. Each parsed YAML document MUST fit
 within 200,000 visited syntax nodes and a visitor path of length 64,
@@ -116,7 +122,8 @@ Apply MathTS parser and validation rules before packing or extracting.
 Each cell MUST have a unique ID matching `[A-Za-z_][A-Za-z0-9_]*` and
 exactly one supported type key. Supported types are `markdown`, `code`,
 `data`, `equation`, `visualization` and `test`. The reserved `tensor`
-and `export` types are outside v1. Every dependency MUST resolve and
+and `export` types are outside v1. Each `depends_on` entry MUST be a
+string cell ID. Every dependency MUST resolve and
 the graph MUST be acyclic. A chart specification is a mapping. Its
 optional `type` is `line`, `scatter` or `bar`. Both `x.data` and
 `y.data` MUST be present. Check string data references against cell

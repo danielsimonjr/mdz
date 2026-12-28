@@ -8,6 +8,9 @@ provenance, and accessibility metadata.
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Specification](https://img.shields.io/badge/Spec-v2.0.0--rc.1-blue.svg)](spec/MDZ_FORMAT_SPECIFICATION_v2.0.md)
 
+Visit the [MDZ Format website](https://danielsimonjr.com/mdz-format/) to
+download a sample archive and try the MathTS workbook profile.
+
 > **STATUS: experimental research project.** The tooling targets
 > professional-grade UX (polished, keyboard-first, accessible, fast). The
 > *format itself* is not yet production-stable — breaking changes may land
