@@ -39,6 +39,7 @@
 import fs from 'fs';
 import { parseManifest } from '@mdz-format/validation/archive';
 import { canonicalManifest } from '../lib/manifest.js';
+import { MATHTS_WORKBOOK } from '@mdz-format/validation/profiles';
 import path from 'path';
 import AdmZip from 'adm-zip';
 import chalk from 'chalk';
@@ -90,7 +91,8 @@ async function exportJats(inputPath, options) {
             options.output ||
                 path.join(path.dirname(absIn), path.basename(absIn, path.extname(absIn)) + '.jats.xml'),
         );
-        fs.writeFileSync(outPath, jats, 'utf8');
+        const workbook = manifest.document?.profile === MATHTS_WORKBOOK.id;
+        fs.writeFileSync(outPath, jats, { flag: workbook ? 'wx' : 'w' });
         spinner.succeed(chalk.green(`Wrote ${path.basename(outPath)}`));
 
         console.log();

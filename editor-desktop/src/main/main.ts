@@ -25,8 +25,10 @@ import { dirname, join } from "node:path";
 import { promises as fsp, existsSync } from "node:fs";
 
 import {
+  assertEditableProfile,
   DeferredVideos,
   isLegacyArchive,
+  isWorkbookProfile,
   openArchive,
   saveArchive,
   ArchiveOpenError,
@@ -140,7 +142,7 @@ function createWindow(): void {
 
 let currentVideos: DeferredVideos | undefined;
 let currentVideoId = 0;
-let currentRevision: { path: string; digest: string; legacy: boolean } | undefined;
+let currentRevision: { path: string; digest: string; manifest: Record<string, unknown> } | undefined;
 
 ipcMain.handle("archive:video", (_e, id: number, path: string) => {
   if (!currentVideos || id !== currentVideoId) throw new ArchiveOpenError("Archive changed.");
@@ -152,8 +154,11 @@ ipcMain.handle("archive:open", async (_e, path: string) => {
     const videos = new DeferredVideos();
     const archive = await openArchive(path, nodeFs, videos);
     currentVideos = videos;
-    currentRevision = { path, digest: revision(archive), legacy: isLegacyArchive(archive) };
-    return { ok: true, archive: { ...archive, videoId: ++currentVideoId, videos: videos.sizes } };
+    currentRevision = { path, digest: revision(archive), manifest: archive.manifest };
+    return { ok: true, archive: {
+      ...archive, videoId: ++currentVideoId, videos: videos.sizes,
+      allowCellExecution: !isWorkbookProfile(archive.manifest),
+    } };
   } catch (e) {
     if (e instanceof ArchiveOpenError) {
       return { ok: false, error: e.message };
@@ -186,7 +191,7 @@ ipcMain.handle("archive:save", async (_e, path: string, payload: {
       previous,
     );
     const saved = await openArchive(path, nodeFs, new DeferredVideos());
-    currentRevision = { path, digest: revision(saved), legacy: isLegacyArchive(saved) };
+    currentRevision = { path, digest: revision(saved), manifest: saved.manifest };
     return { ok: true };
   } catch (e) {
     if (e instanceof ArchiveSaveError || e instanceof ArchiveOpenError) {
@@ -254,7 +259,9 @@ ipcMain.handle(
       if (decision && launchRole !== "editor") throw new ArchiveSaveError("Editor mode required.");
       const expected = currentRevision;
       if (!expected || archivePath !== expected.path) throw new ArchiveSaveError("Open the document first.");
-      if (expected.legacy) throw new ArchiveSaveError("Legacy archives are read-only. Save a new .mdz copy before annotating.");
+      // Refuse before asking for a signing key. appendAnnotation rechecks the disk copy.
+      assertEditableProfile(expected.manifest);
+      if (isLegacyArchive(expected)) throw new ArchiveSaveError("Legacy archives are read-only. Save a new .mdz copy before annotating.");
       let key;
       if (signReply || decision) {
         if (!mainWindow) return { ok: false, error: "No active window." };

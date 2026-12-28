@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import AdmZip from "adm-zip";
 import { manifestErrors, isValidManifest } from "@mdz-format/validation";
 import { archiveErrors, orderedMembers, parseManifest, validArchivePath, manifestChecksumBytes } from "@mdz-format/validation/archive";
-import { builtinProfile, profileErrors } from "@mdz-format/validation/profiles";
+import { builtinProfile, profileErrors, MATHTS_WORKBOOK, mathTSWorkbookErrors } from "@mdz-format/validation/profiles";
 import { sigChainPrevHashV2 } from "../../cli/src/commands/verify.ts";
 import vector from "../../spec/integrity-vectors.json";
 
@@ -107,7 +107,7 @@ test("§9 and §16 check aliases, link shape and both illustrative chains", () =
 });
 
 test("§13 bundled profiles resolve offline by short name or URI", () => {
-  for (const name of ["core", "advanced", "api-reference", "scientific-paper"]) {
+  for (const name of ["core", "advanced", "api-reference", "scientific-paper", "mathts-workbook"]) {
     const profile = builtinProfile(name)!;
     expect(profileErrors(profile)).toEqual([]);
     expect(builtinProfile(String(profile.id))).toEqual(profile);
@@ -161,3 +161,83 @@ test("the scientific paper template passes the CLI subset and missing bibliograp
   expect(missing.code).not.toBe(0);
   expect(missing.output).toContain("references.json");
 }, 30000);
+
+const workbookFile = join(root, "examples/v2/mathts-workbook.mdz");
+
+test("§13 MathTS binds a single inactive source and preview with independent hashes and budgets", () => {
+  const bytes = readFileSync(workbookFile);
+  const zip = new AdmZip(bytes);
+  const m = JSON.parse(zip.readAsText("manifest.json"));
+  const members = zip.getEntries().sort((a, b) => a.header.offset - b.header.offset)
+    .map(entry => ({ name: entry.entryName, size: entry.header.size }));
+  const profile = builtinProfile("mathts-workbook-v1")!;
+  expect(profile.id).toBe("https://mdz-format.org/profiles/mathts-workbook/v1");
+  expect(m.document.profile).toBe(profile.id);
+  expect(m.document.language).toBe("en");
+  for (const language of ["en-GB", "zh-Hant"]) {
+    const document = { ...m.document, language };
+    expect(mathTSWorkbookErrors({ ...m, document }, members, bytes.length)).toEqual([]);
+  }
+  expect(m.extensions.mathts.config.source).toBe(MATHTS_WORKBOOK.source);
+  expect(mathTSWorkbookErrors(m, members, bytes.length)).toEqual([]);
+  expect(mathTSWorkbookErrors({ ...m, assets: { ...m.assets, fonts: [] } }, members, bytes.length)).toEqual([]);
+
+  const source = m.assets.data[0];
+  const changed = (fields: object) => ({ assets: { data: [{ ...source, ...fields }] } });
+  for (const change of [
+    { mdz_version: "2.0.1" },
+    { document: { ...m.document, language: "en_US" } },
+    { document: { ...m.document, profile: "https://example.org/profiles/other/v1" } },
+    { document: { ...m.document, created: "2026-02-30T00:00:00.000Z" } },
+    { document: { ...m.document, content_id: "blake3:" + "0".repeat(64) } },
+    { content: { ...m.content, extensions: ["cell", "include"] } },
+    { extensions: { mathts: { version: "1.0.0", config: { ...m.extensions.mathts.config, preview: "unknown" } } } },
+    { assets: { data: [source, source] } },
+    { assets: { data: [source], images: [source] } },
+    changed({ path: "assets/data/other.mtsw" }), changed({ mime_type: "text/plain" }),
+    changed({ size_bytes: source.size_bytes + 1 }), changed({ encoding: "utf-16" }),
+    changed({ content_hash: "sha512:" + "f".repeat(128) }),
+    { security: { permissions: { ...m.security.permissions, allow_kernels: true } } },
+    { security: { permissions: {} } }, { custom: {} },
+  ]) {
+    expect(mathTSWorkbookErrors({ ...m, ...change }, members, bytes.length).length).toBeGreaterThan(0);
+  }
+  for (const list of [members.slice(0, 2), [...members].reverse(), [...members, { name: "extra", size: 1 }]]) {
+    expect(mathTSWorkbookErrors(m, list, bytes.length).length).toBeGreaterThan(0);
+  }
+  expect(mathTSWorkbookErrors(m, members, 32 * 1024 * 1024 + 1).length).toBeGreaterThan(0);
+  for (const [i, limit] of [65536, 16777216, 8388608].entries()) {
+    const over = members.map((member, j) => i === j ? { ...member, size: limit + 1 } : member);
+    expect(mathTSWorkbookErrors(m, over, bytes.length).join(" ")).toContain(members[i].name);
+  }
+});
+
+test("MathTS CLI validation is offline, automatic and explicitly partial", () => {
+  for (const args of [[], ["--profile", "mathts-workbook-v1"], ["--profile", MATHTS_WORKBOOK.id]]) {
+    const p = spawnSync(process.execPath, [join(root, "cli/src/index.ts"), "validate", workbookFile, ...args],
+      { encoding: "utf8", cwd: tmpdir() });
+    expect(p.status, p.stdout + p.stderr).toBe(0);
+    expect(p.stdout).toContain("Partial profile check for MathTS Workbook");
+    expect(p.stdout).toContain("YAML");
+  }
+  const zip = new AdmZip(workbookFile);
+  const m = JSON.parse(zip.readAsText("manifest.json"));
+  const source = MATHTS_WORKBOOK.source;
+  const files = { "document.md": zip.readFile("document.md"), [source]: zip.readFile(source) };
+  const run = (manifest, extra, ...args: string[]) => runArchive(
+    { "manifest.json": JSON.stringify(manifest), ...files, ...extra }, "validate", ...args);
+  const undeclared = { ...m, document: { ...m.document, profile: undefined } };
+  expect(run(undeclared, {}, "--profile", "mathts-workbook-v1").code).toBe(1);
+  const active = { ...m, security: { permissions: { ...m.security.permissions, allow_scripts: true } } };
+  expect(run(active, {}).code).toBe(1);
+  expect(run(active, {}, "--profile", "core").code).toBe(1);
+  expect(run(m, { "other.mtsw": "cells: []" }).code).toBe(1);
+  const damaged = Buffer.from(files[source]!);
+  damaged[0] ^= 1;
+  const badSource = run(m, { [source]: damaged });
+  expect(badSource.code).toBe(1);
+  expect(badSource.output).toContain("mismatch");
+  const badPreview = run(m, { "document.md": "Changed preview" });
+  expect(badPreview.code).toBe(1);
+  expect(badPreview.output).toContain("content_id mismatch");
+}, 60000);

@@ -113,6 +113,33 @@ function viewSubcommand(file, version) {
   }
 }
 
+/** Roll back a failed export without removing pre-existing files or links.
+ * Record each new file before writing so even a partial write is covered. */
+function writeSnapshotFiles(outputs: { file: string; data: string }[]) {
+  const created: { file: string; stat: fs.BigIntStats }[] = [];
+  try {
+    for (const { file, data } of outputs) {
+      const fd = fs.openSync(file, 'wx');
+      try {
+        created.push({ file, stat: fs.fstatSync(fd, { bigint: true }) });
+        fs.writeFileSync(fd, data);
+      } finally {
+        fs.closeSync(fd);
+      }
+    }
+  } catch (error) {
+    for (const { file, stat } of created) {
+      try {
+        const current = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+        if (current?.dev === stat.dev && current.ino === stat.ino) fs.unlinkSync(file);
+      } catch (cleanupError) {
+        console.error(chalk.yellow(`Could not remove incomplete export ${file}: ${cleanupError.message}`));
+      }
+    }
+    throw error;
+  }
+}
+
 /**
  * `mdz snapshot export` — extract a specific version's content out
  * of the chain to a standalone file (Phase 4.6.9). Pairs with
@@ -151,8 +178,7 @@ function exportSubcommand(file, version, options) {
     throw e;
   }
   const outPath = path.resolve(options.output);
-  fs.writeFileSync(outPath, content, 'utf-8');
-  console.log(chalk.green(`✓ wrote ${path.basename(outPath)} (${content.length} bytes)`));
+  const outputs = [{ file: outPath, data: content }];
 
   if (options.withManifest) {
     // Project the archive's manifest down to a version-specific
@@ -161,8 +187,7 @@ function exportSubcommand(file, version, options) {
     // document.title suffixed with the version tag so a downstream
     // reader can tell which slice this is.
     if (!manifest) {
-      console.error(chalk.yellow('  (manifest.json missing from archive — skipping --with-manifest)'));
-      return;
+      throw new Error('manifest.json missing from archive — cannot export --with-manifest');
     }
     const projected: Record<string, any> = {
       ...manifest,
@@ -183,9 +208,11 @@ function exportSubcommand(file, version, options) {
       const { signature, signatures, integrity, ...permissions } = projected.security;
       projected.security = permissions;
     }
-    const manifestPath = `${outPath}.manifest.json`;
-    fs.writeFileSync(manifestPath, JSON.stringify(projected, null, 2), 'utf-8');
-    console.log(chalk.green(`✓ wrote ${path.basename(manifestPath)}`));
+    outputs.push({ file: `${outPath}.manifest.json`, data: JSON.stringify(projected, null, 2) });
+  }
+  writeSnapshotFiles(outputs);
+  for (const { file, data } of outputs) {
+    console.log(chalk.green(`✓ wrote ${path.basename(file)} (${Buffer.byteLength(data)} bytes)`));
   }
 }
 

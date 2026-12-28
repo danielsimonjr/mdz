@@ -47,11 +47,13 @@ export const test = base.extend<Fixtures>({
 export { expect };
 
 /** Stub only the native chooser. The editor still opens and renders the actual archive. */
-export async function openSample(app: ElectronApplication, page: Page, file = join(__dirname, "sample.mdz")) {
+export async function openSample(
+  app: ElectronApplication, page: Page, file = join(__dirname, "sample.mdz"), title = "E2E Sample Archive",
+) {
   await app.evaluate(({ dialog }, path) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
   }, file);
   await page.locator("#open-btn").click();
-  await expect(page.locator("#title")).toHaveText("E2E Sample Archive");
+  await expect(page.locator("#title")).toHaveText(title);
   await expect(page.locator("#picker-cell")).toBeEnabled();
 }

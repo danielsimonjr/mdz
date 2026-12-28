@@ -459,6 +459,7 @@ jobs:
 
       - name: Build the offline specification twice and compare every byte
         run: |
+          python tests/v2.0/test_spec_release.py
           python tools/build_spec_release.py --output /tmp/spec-a
           python tools/build_spec_release.py --output /tmp/spec-b
           diff -r /tmp/spec-a /tmp/spec-b

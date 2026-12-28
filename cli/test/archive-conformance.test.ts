@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -186,7 +186,6 @@ test('§14 checks accessibility file references without treating inline descript
 test('snapshots follow a custom primary path and export valid version metadata', async () => {
     const { createSubcommand, exportSubcommand } = await import('../src/commands/snapshot.js');
     const { manifestErrors } = await import('@mdz-format/validation');
-    const { readFileSync } = await import('node:fs');
     const dir = mkdtempSync(join(tmpdir(), 'mdz-snapshot-'));
     try {
         const path = join(dir, 'book.mdz');
@@ -208,6 +207,35 @@ test('snapshots follow a custom primary path and export valid version metadata',
         assert.equal(sidecar.document.content_id, digest('English'));
         assert.equal(sidecar.document.version, '1.0');
         assert.equal(readFileSync(output, 'utf8'), 'English');
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('snapshot export rolls back new content when the manifest destination is occupied', async () => {
+    const { createSubcommand, exportSubcommand } = await import('../src/commands/snapshot.js');
+    const dir = mkdtempSync(join(tmpdir(), 'mdz-snapshot-conflict-'));
+    try {
+        const file = join(dir, 'book.mdz');
+        writeFileSync(file, archiveBytes(archive()));
+        createSubcommand(file, { version: '1.0' });
+        const source = readFileSync(file);
+        const output = join(dir, 'chapter.md');
+        const sidecar = output + '.manifest.json';
+        const attempt = () => exportSubcommand(file, '1.0', { output, withManifest: true });
+        writeFileSync(sidecar, 'existing manifest');
+        assert.throws(attempt, /EEXIST/);
+        assert.equal(existsSync(output), false);
+        assert.equal(readFileSync(sidecar, 'utf8'), 'existing manifest');
+        rmSync(sidecar);
+        symlinkSync(file, sidecar);
+        assert.throws(attempt, /EEXIST/);
+        assert.equal(existsSync(output), false);
+        assert.deepEqual(readFileSync(sidecar), source);
+        writeFileSync(output, 'existing chapter');
+        assert.throws(attempt, /EEXIST/);
+        assert.equal(readFileSync(output, 'utf8'), 'existing chapter');
+        assert.deepEqual(readFileSync(file), source);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

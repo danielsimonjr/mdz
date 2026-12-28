@@ -30,6 +30,7 @@
 import fs from 'fs';
 import { parseManifest } from '@mdz-format/validation/archive';
 import { canonicalManifest } from '../lib/manifest.js';
+import { MATHTS_WORKBOOK } from '@mdz-format/validation/profiles';
 import path from 'path';
 import crypto from 'crypto';
 import AdmZip from 'adm-zip';     // read-only — input MDZ archive
@@ -250,7 +251,7 @@ async function buildEpub({ manifest, markdown, sourceZip, outPath }) {
     // order added when end() is called.
     out.end();
     await new Promise((resolve, reject) => {
-        const ws = fs.createWriteStream(outPath);
+        const ws = fs.createWriteStream(outPath, { flags: doc.profile === MATHTS_WORKBOOK.id ? 'wx' : 'w' });
         out.outputStream.pipe(ws).on('close', resolve).on('error', reject);
         out.outputStream.on('error', reject);
     });

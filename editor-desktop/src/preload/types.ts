@@ -55,6 +55,7 @@ export interface EditorApi {
           videoId: number;
           videos: Map<string, number>;
           content: string;
+          allowCellExecution: boolean;
         };
       }
     | { ok: false; error: string }

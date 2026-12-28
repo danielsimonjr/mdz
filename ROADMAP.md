@@ -182,7 +182,7 @@ The v2.0 spec bundled too much. Core stays minimal; advanced features move out.
 
 - [x] Create `spec/profiles/mdz-advanced-v1.json` — ships (JCS, multi-sig, DIDs, revocation, content-hash aliases, provenance DAG).
 - [x] Core spec keeps: v1.1 alignment + attributes, `::cell` + `::output` + `::include`, basic accessibility, simple signatures, basic i18n — spec body reflects this scoping.
-- [x] Add conformance levels: **Core** (required) / **Advanced** (opt-in) — `mdz validate --profile <id>` enforces profile-level requirements. Built-ins: `mdz-core`, `mdz-advanced`, `scientific-paper-v1`, `api-reference-v1`. Profile-required manifest fields surface as Errors; recommended fields surface as Warnings; required extensions checked against `content.extensions[]`.
+- [x] Add conformance levels: **Core** (required) / **Advanced** (opt-in) — `mdz validate --profile <id>` enforces profile-level requirements. Built-ins: `mdz-core`, `mdz-advanced`, `scientific-paper-v1`, `api-reference-v1`, `mathts-workbook-v1`. Profile-required manifest fields surface as Errors; recommended fields surface as Warnings; required extensions checked against `content.extensions[]`.
 
 ---
 

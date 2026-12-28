@@ -52,8 +52,10 @@ import fs from 'fs';
 import canonicalize from 'canonicalize';
 import { manifestErrors } from '@mdz-format/validation';
 import { legacyManifestErrors } from '@mdz-format/validation/legacy';
+import { MATHTS_WORKBOOK, mathTSWorkbookErrors } from '@mdz-format/validation/profiles';
 import { archiveErrors, assetFiles, byHashDigest, contentFiles, digestHex, manifestChecksumBytes, parseManifest, validArchivePath } from '@mdz-format/validation/archive';
 import { localMembers } from '../lib/archive-output.js';
+import { checkedEntryBytes, readArchiveBytes, readManifestBytes } from '../lib/archive-input.js';
 import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import crypto from 'crypto';
@@ -69,25 +71,32 @@ async function verifyCommand(inputPath, options) {
             spinner.fail(chalk.red(`File not found: ${absIn}`));
             process.exit(1);
         }
-        const zip = new AdmZip(absIn);
+        const archive = readArchiveBytes(absIn);
+        const zip = new AdmZip(archive);
         const entries = zip.getEntries();
         const manifestEntry = entries.find((e) => e.entryName === 'manifest.json');
         if (!manifestEntry) {
             spinner.fail(chalk.red('Missing manifest.json — not a valid MDZ archive'));
             process.exit(2);
         }
-        const manifestBytes = manifestEntry.getData();
-        let manifest;
+        let manifest, manifestBytes;
         try {
+            const members = localMembers(entries);
+            manifestBytes = readManifestBytes(manifestEntry);
             manifest = parseManifest(manifestBytes);
             const canonical = canonicalManifest(manifest);
             const legacy = /^1\./.test(canonical.mdz_version);
             const issues = legacy ? legacyManifestErrors(canonical) : manifestErrors(canonical);
             if (issues.length) throw new Error(issues.join('; '));
-            const errors = archiveErrors(canonical, localMembers(entries), !legacy);
+            const errors = archiveErrors(canonical, members, !legacy);
             if (errors.length) throw new Error(errors.join('; '));
             const decoder = new TextDecoder('utf-8', { fatal: true });
-            for (const file of contentFiles(canonical)) decoder.decode(zip.readFile(file.path));
+            if (canonical.document?.profile === MATHTS_WORKBOOK.id) {
+                const issues = mathTSWorkbookErrors(manifest, members, archive.length);
+                if (issues.length) throw new Error(issues.join('; '));
+                decoder.decode(checkedEntryBytes(zip.getEntry(MATHTS_WORKBOOK.source)));
+            }
+            for (const file of contentFiles(canonical)) decoder.decode(checkedEntryBytes(zip.getEntry(file.path)));
         } catch (e) {
             spinner.fail(chalk.red(`Invalid archive: ${e.message}`));
             process.exit(2);
