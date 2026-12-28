@@ -9,7 +9,7 @@ import chalk from 'chalk';
 import ora from 'ora';
 import AdmZip from 'adm-zip';
 import { marked } from 'marked';
-import { builtinProfile, profileErrors } from '@mdz-format/validation/profiles';
+import { builtinProfile, profileErrors, MATHTS_WORKBOOK, mathTSWorkbookErrors } from '@mdz-format/validation/profiles';
 import { manifestErrors } from '@mdz-format/validation';
 import { legacyManifestErrors } from '@mdz-format/validation/legacy';
 import { historyGraphErrors } from '@mdz-format/validation/history';
@@ -66,10 +66,19 @@ class MDZValidator {
         }
     }
 
-    async validate() {
+    async validate(requestedProfile?: { id?: string }) {
         // 1. Check file exists
         if (!fs.existsSync(this.filePath)) {
             this.addIssue(Level.ERROR, `File not found: ${this.filePath}`);
+            return this.getResults();
+        }
+
+        // A declared profile is discoverable only after reading the manifest.
+        // An explicit profile lets us enforce its limits before opening the ZIP.
+        const requestedWorkbook = requestedProfile?.id === MATHTS_WORKBOOK.id;
+        const archiveSize = fs.statSync(this.filePath).size;
+        if (requestedWorkbook && archiveSize > MATHTS_WORKBOOK.maxBytes) {
+            this.addIssue(Level.ERROR, 'MathTS workbook ZIP exceeds 32 MiB');
             return this.getResults();
         }
 
@@ -90,6 +99,11 @@ class MDZValidator {
             return this.getResults();
         }
 
+        if (requestedWorkbook && manifestEntry.header.size > MATHTS_WORKBOOK.maxManifestBytes) {
+            this.addIssue(Level.ERROR, 'MathTS workbook manifest exceeds 64 KiB');
+            return this.getResults();
+        }
+
         let raw, bytes;
         try {
             bytes = manifestEntry.getData();
@@ -104,6 +118,17 @@ class MDZValidator {
         const issues = legacy ? legacyManifestErrors(this.manifest) : manifestErrors(this.manifest);
         for (const issue of issues) this.addIssue(Level.ERROR, `Invalid manifest.json: ${issue}`);
         if (issues.length) return this.getResults();
+        const workbook = requestedWorkbook || this.manifest.document?.profile === MATHTS_WORKBOOK.id;
+        if (workbook) {
+            // Use the raw wire names, not a normalized legacy manifest. This
+            // check also runs when another profile was requested explicitly.
+            const errors = mathTSWorkbookErrors(raw, members, archiveSize);
+            for (const message of errors) this.addIssue(Level.ERROR, 'MathTS workbook: ' + message);
+            if (errors.length) return this.getResults();
+            this.addIssue(Level.WARNING,
+                'Partial profile check for MathTS Workbook. Use MathTS to check the ZIP envelope, ' +
+                'YAML, dependencies, chart references and generated preview.');
+        }
         const structural = archiveErrors(this.manifest, members, !legacy);
         if (!legacy && !structural.length) {
             const graphPath = this.manifest.history?.graph_file;
@@ -122,6 +147,18 @@ class MDZValidator {
         if (structural.length) return this.getResults();
 
         try {
+            if (workbook) {
+                const entry = this.zip.getEntry(MATHTS_WORKBOOK.source);
+                const source = entry.getData();
+                if (bytes.length !== manifestEntry.header.size || source.length !== entry.header.size) {
+                    throw new Error('MathTS workbook manifest or source size mismatch');
+                }
+                try {
+                    new TextDecoder('utf-8', { fatal: true }).decode(source);
+                } catch {
+                    throw new Error(`Expected valid UTF-8 in ${MATHTS_WORKBOOK.source}`);
+                }
+            }
             for (const { path } of contentFiles(this.manifest)) this.validateMarkdownContent(path);
             this.validateAssets();
             const report = { passes: [], warnings: [], failures: [] };
@@ -177,7 +214,9 @@ class MDZValidator {
 
         let content;
         try {
-            content = new TextDecoder('utf-8', { fatal: true }).decode(entry.getData());
+            const bytes = entry.getData();
+            if (bytes.length !== entry.header.size) throw new Error('Uncompressed size mismatch');
+            content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
         } catch (error) {
             this.addIssue(Level.ERROR, `Cannot read UTF-8 content: ${entryPoint}`, error.message);
             return;
@@ -245,7 +284,7 @@ class MDZValidator {
      * Level.ERROR; missing recommendations surface as Level.WARNING.
      *
      * Built-in profiles: `core`, `mdz-core`, `advanced`, `mdz-advanced`,
-     * `scientific-paper`, `api-reference`. Pass `path/to/profile.json`
+     * `scientific-paper`, `api-reference`, `mathts-workbook`. Pass `path/to/profile.json`
      * for a custom profile.
      */
     validateProfile(profile) {
@@ -293,6 +332,14 @@ class MDZValidator {
         }
         const partial = profile.required_sections?.length || profile.validation_rules?.length ||
             Object.keys(profile.signature_requirements ?? {}).length;
+        if (profile.id === MATHTS_WORKBOOK.id) {
+            // validate() always enforces a declared workbook profile. A
+            // separate explicit check must also reject a different profile.
+            if (this.manifest.document?.profile !== MATHTS_WORKBOOK.id) {
+                this.addIssue(Level.ERROR, 'MathTS Workbook requires document.profile = ' + MATHTS_WORKBOOK.id);
+            }
+            return;
+        }
         if (partial) {
             this.addIssue(Level.WARNING,
                 'Partial profile check covers fields, extensions and required file presence only. ' +
@@ -347,7 +394,7 @@ async function validateCommand(file, options) {
                 );
             }
         }
-        await validator.validate();
+        await validator.validate(profile);
         // Field-existence checks need a parsed manifest. Skip silently
         // when manifest parse failed — the structural-validation error
         // already explains why.
@@ -360,7 +407,9 @@ async function validateCommand(file, options) {
         // sidecar is independent of the validation pass/fail verdict
         // (a fully-valid archive can still have a11y violations) so we
         // emit it before computing results.
-        if (options?.a11yReport && validator.manifest) {
+        // Never read a rejected workbook's preview again for a sidecar.
+        const workbook = profile?.id === MATHTS_WORKBOOK.id || validator.manifest?.document?.profile === MATHTS_WORKBOOK.id;
+        if (options?.a11yReport && validator.manifest && !(workbook && validator.errors.length)) {
             const sidecarPath = typeof options.a11yReport === 'string'
                 ? options.a11yReport
                 : path.join(path.dirname(filePath), `${path.basename(filePath)}.a11y.json`);

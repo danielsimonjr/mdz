@@ -32,6 +32,8 @@
     "validation.d.ts",
     "manifest-v2.schema.json",
     "profile.schema.json",
+    "mathts-workbook-v1.schema.json",
+    "profiles/*.md",
     "profiles/*.json",
     "profiles.js",
     "profiles.d.ts",

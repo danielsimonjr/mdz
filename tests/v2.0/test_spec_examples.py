@@ -109,10 +109,27 @@ class SpecificationTests(unittest.TestCase):
         for path in ["/abs", "../escape", "x//y", "x./z", "x /y", "a\\b", "folder/", "a"*256]:
             self.assertFalse(schema.is_valid({**manifest, "content": {"entry_point": path}}), path)
 
+    def test_mathts_workbook_profile(self):
+        schema = validator("mathts-workbook-v1.schema.json")
+        profile = json.loads((SPEC / "profiles/mathts-workbook-v1.json").read_text(encoding="utf-8"))
+        rules = {rule["rule"]: rule["value"] for rule in profile["validation_rules"]}
+        self.assertEqual(rules["manifest_schema"], schema.schema["$id"])
+        with ZipFile(ROOT / "examples/v2/mathts-workbook.mdz") as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+            schema.validate(manifest)
+            self.assertEqual(manifest["document"]["profile"], profile["id"])
+            members = sorted(archive.infolist(), key=lambda entry: entry.header_offset)
+            self.assertEqual([m.filename for m in members], rules["zip_members_in_order"])
+            for member in members:
+                self.assertLessEqual(member.file_size, rules["maximum_member_bytes"][member.filename])
+                archive.read(member).decode("utf-8")
+            manifest["security"]["permissions"]["allow_external_includes"] = True
+            self.assertFalse(schema.is_valid(manifest))
+
     def test_profiles(self):
         schema = validator("profile.schema.json")
         profiles = list((SPEC / "profiles").glob("*.json"))
-        self.assertGreaterEqual(len(profiles), 4)
+        self.assertGreaterEqual(len(profiles), 5)
         for path in profiles:
             with self.subTest(profile=path.name):
                 profile = json.loads(path.read_text(encoding="utf-8"))

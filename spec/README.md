@@ -9,7 +9,9 @@
 Read the [compatibility rules](compatibility.md) before opening an older
 archive. See [grammar](grammar/README.md), [profiles](profiles/),
 [profile schema](profile.schema.json), [annotation signatures](annotations.md)
-and [extensions](extensions/) for implementation details.
+and [extensions](extensions/) for implementation details. The
+[MathTS workbook profile](profiles/mathts-workbook-v1.md) pairs an
+unchanged YAML source with a static preview.
 
 ## Release candidate
 

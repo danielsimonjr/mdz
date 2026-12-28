@@ -175,7 +175,7 @@ Windows and macOS installer builds do not establish UI test coverage.
 
 ## Profiles (spec §13)
 
-The CLI resolves the four built-in IDs offline. It checks required and
+The CLI resolves the five built-in IDs offline. It checks required and
 recommended fields, required and forbidden extensions and the presence
 of required files. It warns when a profile has additional rules.
 
@@ -185,6 +185,13 @@ of required files. It warns when a profile has additional rules.
 | `mdz-advanced-v1` | Verify digests, chain links, signing policy and provenance. |
 | `scientific-paper-v1` | Review sections, bibliography, identifiers, accessibility and signatures. |
 | `api-reference-v1` | Check section structure, SemVer, endpoint tables and code languages. |
+| `mathts-workbook-v1` | MathTS checks the ZIP envelope, YAML semantics, chart references and preview agreement. |
+
+The CLI automatically checks the
+[MathTS profile](../spec/profiles/mathts-workbook-v1.md) when declared.
+It validates the closed manifest, member list and local order, size limits,
+UTF-8 and SHA-256 digests. It refuses edits and new snapshots for these
+distributions. Other tools need their own profile-specific safeguards.
 
 The [paper template](../examples/scientific-paper/README.md) is unsigned.
 

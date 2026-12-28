@@ -200,9 +200,14 @@ still accepted by readers).
 [`spec/profiles/mdz-core-v1.json`](spec/profiles/mdz-core-v1.json) (baseline),
 [`spec/profiles/mdz-advanced-v1.json`](spec/profiles/mdz-advanced-v1.json) (strict superset),
 [`spec/profiles/scientific-paper-v1.json`](spec/profiles/scientific-paper-v1.json) (IMRaD + CSL-JSON + DID/ORCID),
-[`spec/profiles/api-reference-v1.json`](spec/profiles/api-reference-v1.json) (semver doc + Endpoints section).
+[`spec/profiles/api-reference-v1.json`](spec/profiles/api-reference-v1.json) (semver doc + Endpoints section),
+[`mathts-workbook-v1`](spec/profiles/mathts-workbook-v1.md) (original YAML and static Markdown preview).
 Use `mdz validate <file> --profile <id>` to check fields, extensions and
 required file presence. Check the remaining profile rules separately.
+
+The CLI automatically checks the [MathTS example](examples/v2/mathts-workbook.mdz)
+against the workbook manifest schema and member limits. Use MathTS for
+source validation, preview comparison and byte-exact extraction.
 
 ## Comparison with Other Formats
 

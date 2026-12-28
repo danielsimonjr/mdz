@@ -975,18 +975,19 @@ is a complete minimal profile for an article with an author.
 ```
 
 Profile identifiers are stable identifiers. Readers can resolve the
-four bundled profiles locally. Tools checking only a subset of a
+five bundled profiles locally. Tools checking only a subset of a
 profile's rules MUST identify that subset and MUST NOT report full
 conformance based solely on field presence.
 
 ### 13.4 Reference Profiles (mdz-format.org/profiles/)
 
-This edition includes four [reference profiles](profiles/).
+This edition includes five [reference profiles](profiles/).
 
 - `mdz-core/v1` — baseline archive structure
 - `mdz-advanced/v1` — integrity, signatures and provenance
 - `scientific-paper/v1` — article structure, references and data availability
 - `api-reference/v1` — overview, authentication, endpoints, errors, examples, rate-limits
+- [`mathts-workbook/v1`](profiles/mathts-workbook-v1.md) — one original MathTS YAML workbook and its static source preview
 
 Additional community profiles (recipe, contract, slide-deck, etc.) MAY be registered.
 

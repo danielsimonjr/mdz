@@ -1,10 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
+import { MATHTS_WORKBOOK } from '@mdz-format/validation/profiles';
 import { manifestErrors } from '@mdz-format/validation';
 import { archiveErrors, byHashDigest, contentFiles, digestHex, orderedMembers, parseManifest, validArchivePath } from '@mdz-format/validation/archive';
 
 export function requireEditable(file: string, manifest: Record<string, unknown> | null) {
+    const document = manifest?.document as { profile?: unknown } | undefined;
+    if (document?.profile === MATHTS_WORKBOOK.id) {
+        throw new Error('MathTS workbook distributions are read-only. Edit the .mtsw source and export a new archive.');
+    }
     if (/\.mdx$/i.test(file) || /\.mdx$/i.test(fs.realpathSync(file)) ||
         (manifest && Object.hasOwn(manifest, 'mdx_version'))) {
         throw new Error('Legacy archives are read-only. Save a new copy with ' +

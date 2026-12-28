@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mdz-format.org/schemas/mathts-workbook-v1.schema.json",
+  "title": "MathTS workbook v1 distribution manifest",
+  "description": "Apply alongside the MDZ v2 manifest schema. This closed profile permits a single source asset and one static preview.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mdz_version", "document", "content", "assets", "extensions", "security"],
+  "properties": {
+    "mdz_version": { "const": "2.0.0" },
+    "document": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "created", "modified", "profile", "content_id"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}(?![\\s\\S])" },
+        "title": { "type": "string", "minLength": 1 },
+        "created": { "$ref": "#/$defs/utc" },
+        "modified": { "$ref": "#/$defs/utc" },
+        "profile": { "const": "https://mdz-format.org/profiles/mathts-workbook/v1" },
+        "content_id": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "content": {
+      "const": {
+        "entry_point": "document.md",
+        "encoding": "UTF-8",
+        "markdown_variant": "CommonMark",
+        "extensions": ["cell"]
+      }
+    },
+    "assets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "array", "minItems": 1, "maxItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "mime_type", "encoding", "size_bytes", "content_hash"],
+            "properties": {
+              "path": { "const": "assets/data/workbook.mtsw" },
+              "mime_type": { "const": "application/yaml" },
+              "encoding": { "const": "utf-8" },
+              "size_bytes": { "type": "integer", "minimum": 1, "maximum": 8388608 },
+              "content_hash": { "$ref": "#/$defs/sha256" }
+            }
+          }
+        },
+        "images": { "const": [] },
+        "video": { "const": [] },
+        "audio": { "const": [] },
+        "models": { "const": [] },
+        "documents": { "const": [] },
+        "fonts": { "const": [] },
+        "other": { "const": [] }
+      }
+    },
+    "extensions": {
+      "const": {
+        "mathts": {
+          "version": "1.0.0",
+          "config": {
+            "source": "assets/data/workbook.mtsw",
+            "source_version": "1.0",
+            "preview": "source-v1"
+          }
+        }
+      }
+    },
+    "security": {
+      "const": {
+        "permissions": {
+          "allow_scripts": false,
+          "allow_kernels": false,
+          "allow_external_links": false,
+          "allow_external_images": false,
+          "allow_external_includes": false
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}(?![\\s\\S])" },
+    "utc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z(?![\\s\\S])"
+    }
+  }
+}

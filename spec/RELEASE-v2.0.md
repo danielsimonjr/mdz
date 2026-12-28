@@ -14,7 +14,7 @@ is awaiting approval. Use `mdz_version: "2.0.0"` in archives. The suffix
 | Annotations and history, §§5–6, 15 | Accept single and multiple parents. Require declared graphs to have unique nodes and acyclic edges. Keep detached annotation signatures separate. | [Annotation profile](annotations.md), [history cases](../tests/conformance/history/) |
 | Integrity and signatures, §§7, 9, 16 | Hash the exact primary file bytes. Omit only the checksum member before JCS serialization. Link each signature entry to its predecessor. | [Known answers](integrity-vectors.json), [negative cases](../tests/conformance/integrity/) |
 | Languages and variants, §§8, 17 | Resolve the locale first. Document variants apply to the default locale. | [Comprehensive archive](../examples/v2/comprehensive.mdz) |
-| Profiles, §13 | Use one profile URI. Resolve the four bundled profiles locally. Identify the subset of rules checked. | [Profile schema](profile.schema.json), [profiles](profiles/) |
+| Profiles, §13 | Use one profile URI. Resolve the five bundled profiles locally. Identify the subset of rules checked. | [Profile schema](profile.schema.json), [profiles](profiles/) |
 | Accessibility and conformance, §§14, 18–21 | Surface metadata and warnings, provide fallbacks, and distinguish author claims from verified results. | [Viewer tests](../tests/accessibility/README.md), [implementation coverage](../docs/SUPPORT_MATRIX.md) |
 
 ## Reviewing the package
@@ -28,7 +28,10 @@ The comprehensive example contains illustrative signature bytes. Its
 digests and chain links can be checked independently. The archive
 signature metadata does not establish identity. The [paper template](../examples/scientific-paper/README.md)
 is unsigned. The profile checker covers fields, extensions and required
-file presence. Editorial rules, signer trust and full WCAG conformance
+file presence. The [MathTS workbook profile](profiles/mathts-workbook-v1.md)
+adds strict manifest, member and size checks. Use MathTS to verify the
+[workbook example](../examples/v2/mathts-workbook.mdz) against its
+generated preview. Editorial rules, signer trust and full WCAG conformance
 require separate review.
 
 The specification is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)

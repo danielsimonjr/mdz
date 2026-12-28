@@ -1,0 +1,34 @@
+{
+  "$schema": "https://mdz-format.org/schemas/profile.schema.json",
+  "id": "https://mdz-format.org/profiles/mathts-workbook/v1",
+  "name": "MathTS Workbook",
+  "version": "1.0.0",
+  "description": "An unsigned, offline distribution of one MathTS v1 workbook and a derived static source preview.",
+  "required_manifest_fields": [
+    "mdz_version", "document.id", "document.title", "document.created", "document.modified",
+    "document.profile", "document.content_id", "content.entry_point", "assets.data",
+    "extensions.mathts.version", "extensions.mathts.config.source",
+    "extensions.mathts.config.source_version", "extensions.mathts.config.preview",
+    "security.permissions.allow_kernels", "security.permissions.allow_scripts",
+    "security.permissions.allow_external_links", "security.permissions.allow_external_images",
+    "security.permissions.allow_external_includes"
+  ],
+  "required_extensions": ["cell"],
+  "required_files": [
+    { "path": "document.md", "format": "text/markdown", "description": "Generated source-v1 preview" },
+    { "path": "assets/data/workbook.mtsw", "format": "application/yaml", "description": "Original, authoritative UTF-8 workbook bytes" }
+  ],
+  "validation_rules": [
+    { "rule": "manifest_schema", "value": "https://mdz-format.org/schemas/mathts-workbook-v1.schema.json" },
+    { "rule": "zip_members_in_order", "value": ["manifest.json", "document.md", "assets/data/workbook.mtsw"] },
+    { "rule": "maximum_archive_bytes", "value": 33554432 },
+    { "rule": "maximum_member_bytes", "value": { "manifest.json": 65536, "document.md": 16777216, "assets/data/workbook.mtsw": 8388608 } },
+    { "rule": "verify_sha256", "value": ["document.content_id", "assets.data[0].content_hash"] },
+    { "rule": "validate_mathts_workbook", "value": "1.0", "description": "Check YAML, supported cells, dependencies, cycles and chart references without execution." },
+    { "rule": "regenerate_preview", "value": "source-v1", "description": "Compare exact UTF-8 bytes with the derived Markdown." }
+  ],
+  "notes": [
+    "The ZIP and profile checks alone do not establish workbook validity or authorship.",
+    "Preserve the original data asset. Never reconstruct the source from the preview or execute its cells."
+  ]
+}

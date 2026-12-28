@@ -18,6 +18,7 @@ FILES = (
     "spec/annotations.md", "spec/compatibility.md",
     "spec/MDZ_FORMAT_SPECIFICATION.md", "spec/MDZ_FORMAT_SPECIFICATION_v1.1.md",
     "spec/manifest.schema.json", "spec/manifest-v2.schema.json", "spec/profile.schema.json",
+    "spec/mathts-workbook-v1.schema.json", "spec/profiles/*.md", "examples/v2/mathts-workbook.mdz",
     "spec/integrity-vectors.json", "spec/profiles/*.json", "spec/grammar/README.md",
     "spec/grammar/mdz-directives.abnf", "spec/grammar/mdz-directives.lark",
     "spec/directives/*.md", "spec/extensions/*.md", "spec/package.json", "spec/*.js", "spec/*.d.ts",
@@ -50,9 +51,9 @@ def collect() -> dict[str, bytes]:
                 raise ValueError(f"Unexpected release input: {name}")
             entries[name] = path.read_bytes()
 
-    for name in [SPEC, NOTES]:
+    for name in [SPEC, NOTES, "spec/profiles/mathts-workbook-v1.md"]:
         text = entries[name].decode("utf-8")
-        if not re.search(r"(?i)2\.0\.0 (?:— )?release candidate 1\b", text):
+        if name in [SPEC, NOTES] and not re.search(r"(?i)2\.0\.0 (?:— )?release candidate 1\b", text):
             raise ValueError(f"Update candidate version in {name} and builder together")
         # Keep the normative text and review instructions navigable offline.
         prose = re.sub(r"(?ms)^`{3,}.*?^`{3,}\s*$|`[^`\n]*`", "", text)
