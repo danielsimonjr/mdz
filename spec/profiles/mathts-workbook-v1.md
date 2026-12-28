@@ -162,8 +162,13 @@ Append blocks for each cell as follows.
    `Depends on ` followed by the dependency IDs in single backticks,
    separated by a comma and a space in declared order.
 3. Normalize CRLF and bare CR in the parsed cell content to LF, then
-   remove trailing whitespace as in ECMAScript `trimEnd()`. Replace each
-   backtick with the six literal characters `\u0060` and each
+   remove trailing whitespace as in ECMAScript `trimEnd()`. Preserve LF.
+   Escape U+0000–U+0009, U+000B–U+001F, U+007F and any unpaired UTF-16
+   surrogate as a literal backslash and lowercase `u` followed by four
+   lowercase hex digits. This keeps all fenced lines within the
+   [MDZ grammar](../grammar/mdz-directives.abnf). For example, the YAML
+   scalar `"a\0b\tΔ"` produces the literal preview text `a\u0000b\u0009Δ`.
+   Replace each backtick with the six literal characters `\u0060` and each
    non-overlapping `::` with the literal sequence `\u003a\u003a`.
    Escaping applies only to the preview. Empty content is allowed.
 4. For nonempty `code` and `test` cells, use a frozen cell block like

@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
+import { MATHTS_WORKBOOK } from "@mdz-format/validation/profiles";
 import { unzipSync } from "fflate";
 import { expect, it } from "vitest";
 import { appendAnnotation, privateKey, verifyAnnotation } from "../src/main/annotation-signatures.js";
@@ -62,11 +63,12 @@ it.each(["review-accept", "review-reject", "review-request-changes"])(
   },
 );
 
-it("blocks signed and unsigned annotation writes to legacy paths or manifests", () => {
+it("blocks signed and unsigned annotation writes to read-only archives", () => {
   const { privateKey } = generateKeyPairSync("ed25519");
   for (const archive of [
     { ...opened, path: "old.MDX" },
     { ...opened, manifest: { ...opened.manifest, mdx_version: "1.1.0" } },
+    { ...opened, manifest: { document: { ...opened.manifest.document, profile: MATHTS_WORKBOOK.id } } },
   ]) {
     expect(() => appendAnnotation(archive, path, json)).toThrow("read-only");
     expect(() => appendAnnotation(archive, path, json, privateKey)).toThrow("read-only");

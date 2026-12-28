@@ -12,6 +12,7 @@
 
 import { unzipSync, Zip, ZipDeflate } from "fflate";
 import { manifestErrors } from "@mdz-format/validation";
+import { MATHTS_WORKBOOK } from "@mdz-format/validation/profiles";
 import {
   archiveErrors, byHashDigest, contentFiles, digestHex, orderedMembers, parseManifest, validArchivePath,
 } from "@mdz-format/validation/archive";
@@ -159,6 +160,14 @@ export function isLegacyArchive(archive: Pick<OpenedArchive, "path" | "manifest"
   return /\.mdx$/i.test(archive.path) || "mdx_version" in archive.manifest;
 }
 
+/** A workbook's Markdown is a projection, and its profile forbids extra entries. */
+export function assertEditableProfile(manifest: Record<string, unknown>): void {
+  const document = manifest.document as { profile?: unknown } | undefined;
+  if (document?.profile === MATHTS_WORKBOOK.id) {
+    throw new ArchiveSaveError("MathTS workbook distributions are read-only. Edit the .mtsw source and export a new archive.");
+  }
+}
+
 function assertCanonicalAnnotations(entries?: ReadonlyMap<string, Uint8Array>): void {
   const raw = entries?.get("annotations/annotations.json");
   if (!raw) return;
@@ -175,6 +184,7 @@ function assertCanonicalAnnotations(entries?: ReadonlyMap<string, Uint8Array>): 
 }
 
 export function assertEditable(archive: OpenedArchive): void {
+  assertEditableProfile(archive.manifest);
   if (isLegacyArchive(archive)) {
     throw new ArchiveSaveError("Legacy archives are read-only. Save a new .mdz copy first.");
   }
@@ -208,6 +218,8 @@ export async function saveArchive(
   }
   // The renderer may already have normalized its copy. Inspect the actual
   // source and the destination before serializing any replacement.
+  assertEditableProfile(payload.manifest);
+  if (previous && previous.path !== path) assertEditableProfile(previous.manifest);
   const destination = previous?.path === path ? previous :
     await fs.exists(path) ? await openArchive(path, fs, new DeferredVideos()) : undefined;
   if (destination) assertEditable(destination);

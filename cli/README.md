@@ -97,7 +97,10 @@ mdz validate workbook.mdz --profile mathts-workbook-v1
 The validator applies the v2.0 schema and checks archive paths, ZIP streaming
 order, UTF-8 entry points, locale and variant files, asset inventories and
 declared digests. It reports unlisted assets and missing recommended fields
-as warnings. Older archives use the v1 compatibility checks.
+as warnings. Older archives use the v1 compatibility checks. Both
+`validate` and `verify` limit manifest expansion to 8 MiB during profile
+discovery. An explicit MathTS profile limits expansion to 64 KiB from
+the start. Automatic detection applies the 64 KiB limit once identified.
 
 When a document declares the
 [MathTS workbook profile](../spec/profiles/mathts-workbook-v1.md),
@@ -106,6 +109,9 @@ limits, UTF-8 and SHA-256 digests. Explicit `--profile` also requires
 the profile URI to match. Use `mtsw extract workbook.mdz -o new.mtsw`
 for the ZIP envelope, YAML and preview checks and lossless recovery.
 The CLI refuses generic edits and new snapshots for this profile.
+These workbooks are unsigned. Matching digests cannot establish the
+author's identity. Use new output paths for workbook EPUB and JATS
+exports, accessibility reports (`--a11y-report`) and snapshot exports.
 
 Returns exit code 1 if validation fails (useful for CI/CD).
 

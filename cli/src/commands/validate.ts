@@ -15,6 +15,7 @@ import { legacyManifestErrors } from '@mdz-format/validation/legacy';
 import { historyGraphErrors } from '@mdz-format/validation/history';
 import { archiveErrors, assetFiles, byHashDigest, contentFiles, parseManifest, supportFiles } from '@mdz-format/validation/archive';
 import { localMembers } from '../lib/archive-output.js';
+import { checkedEntryBytes, readManifestBytes } from '../lib/archive-input.js';
 import { verifyDigests } from './verify.js';
 import { buildReport as buildA11yReport } from '../lib/a11y.js';
 
@@ -99,18 +100,13 @@ class MDZValidator {
             return this.getResults();
         }
 
-        if (requestedWorkbook && manifestEntry.header.size > MATHTS_WORKBOOK.maxManifestBytes) {
-            this.addIssue(Level.ERROR, 'MathTS workbook manifest exceeds 64 KiB');
-            return this.getResults();
-        }
-
         let raw, bytes;
         try {
-            bytes = manifestEntry.getData();
+            bytes = readManifestBytes(manifestEntry, requestedWorkbook);
             raw = parseManifest(bytes);
             this.manifest = canonicalManifest(raw);
         } catch (error) {
-            this.addIssue(Level.ERROR, 'Invalid manifest.json', error.message);
+            this.addIssue(Level.ERROR, 'Invalid manifest.json: ' + error.message);
             return this.getResults();
         }
 
@@ -125,6 +121,8 @@ class MDZValidator {
             const errors = mathTSWorkbookErrors(raw, members, archiveSize);
             for (const message of errors) this.addIssue(Level.ERROR, 'MathTS workbook: ' + message);
             if (errors.length) return this.getResults();
+            this.addIssue(Level.WARNING,
+                'This MathTS workbook is unsigned. Matching digests do not authenticate its author.');
             this.addIssue(Level.WARNING,
                 'Partial profile check for MathTS Workbook. Use MathTS to check the ZIP envelope, ' +
                 'YAML, dependencies, chart references and generated preview.');
@@ -149,10 +147,7 @@ class MDZValidator {
         try {
             if (workbook) {
                 const entry = this.zip.getEntry(MATHTS_WORKBOOK.source);
-                const source = entry.getData();
-                if (bytes.length !== manifestEntry.header.size || source.length !== entry.header.size) {
-                    throw new Error('MathTS workbook manifest or source size mismatch');
-                }
+                const source = checkedEntryBytes(entry);
                 try {
                     new TextDecoder('utf-8', { fatal: true }).decode(source);
                 } catch {
@@ -160,6 +155,7 @@ class MDZValidator {
                 }
             }
             for (const { path } of contentFiles(this.manifest)) this.validateMarkdownContent(path);
+            if (workbook && this.errors.length) return this.getResults();
             this.validateAssets();
             const report = { passes: [], warnings: [], failures: [] };
             verifyDigests(raw, bytes, this.entries, report);
@@ -214,8 +210,7 @@ class MDZValidator {
 
         let content;
         try {
-            const bytes = entry.getData();
-            if (bytes.length !== entry.header.size) throw new Error('Uncompressed size mismatch');
+            const bytes = checkedEntryBytes(entry);
             content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
         } catch (error) {
             this.addIssue(Level.ERROR, `Cannot read UTF-8 content: ${entryPoint}`, error.message);
@@ -415,7 +410,7 @@ async function validateCommand(file, options) {
                 : path.join(path.dirname(filePath), `${path.basename(filePath)}.a11y.json`);
             const scans = collectA11yScans(validator);
             const report = buildA11yReport(scans, validator.manifest);
-            fs.writeFileSync(sidecarPath, JSON.stringify(report, null, 2) + '\n', 'utf-8');
+            fs.writeFileSync(sidecarPath, JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
             // Note this on the validator's info channel so the
             // existing report layout shows it without a separate
             // chalk block.

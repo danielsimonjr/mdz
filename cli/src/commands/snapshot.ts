@@ -151,7 +151,7 @@ function exportSubcommand(file, version, options) {
     throw e;
   }
   const outPath = path.resolve(options.output);
-  fs.writeFileSync(outPath, content, 'utf-8');
+  fs.writeFileSync(outPath, content, { flag: 'wx' });
   console.log(chalk.green(`✓ wrote ${path.basename(outPath)} (${content.length} bytes)`));
 
   if (options.withManifest) {
@@ -184,7 +184,7 @@ function exportSubcommand(file, version, options) {
       projected.security = permissions;
     }
     const manifestPath = `${outPath}.manifest.json`;
-    fs.writeFileSync(manifestPath, JSON.stringify(projected, null, 2), 'utf-8');
+    fs.writeFileSync(manifestPath, JSON.stringify(projected, null, 2), { flag: 'wx' });
     console.log(chalk.green(`✓ wrote ${path.basename(manifestPath)}`));
   }
 }

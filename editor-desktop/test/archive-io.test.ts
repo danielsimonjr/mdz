@@ -9,6 +9,7 @@
  * Phase 2.3a.6 (release-engineering pass), not here.
  */
 
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { zipSync, unzipSync } from "fflate";
 import {
@@ -125,6 +126,23 @@ describe("openArchive", () => {
 });
 
 describe("saveArchive", () => {
+  it("opens the MathTS preview but refuses edits, profile stripping and overwrites", async () => {
+    const fs = new MemoryFs();
+    const bytes = readFileSync(new URL("../../examples/v2/mathts-workbook.mdz", import.meta.url));
+    fs.seed("study.mdz", bytes);
+    const opened = await openArchive("study.mdz", fs);
+    expect(opened.content).toContain("# MathTS workbook");
+    const edited = { manifest: opened.manifest, content: "Edited preview" };
+    const stripped = { ...edited, manifest: MINIMAL_MANIFEST };
+    const readOnly = /MathTS workbook distributions are read-only/;
+    await expect(saveArchive("study.mdz", edited, fs, opened)).rejects.toThrow(readOnly);
+    await expect(saveArchive("study.mdz", stripped, fs)).rejects.toThrow(readOnly);
+    await expect(saveArchive("copy.mdz", stripped, fs, opened)).rejects.toThrow(readOnly);
+    await expect(saveArchive("copy.mdz", edited, fs)).rejects.toThrow(readOnly);
+    expect(fs.peek("study.mdz")).toBe(bytes);
+    expect(fs.peek("copy.mdz")).toBeUndefined();
+  });
+
   it("writes a manifest-first ZIP with content + assets", async () => {
     const fs = new MemoryFs();
     const assets = new Map<string, Uint8Array>([
