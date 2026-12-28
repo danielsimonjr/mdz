@@ -61,6 +61,10 @@ The profile schema is closed. There are no other manifest fields.
 
 - Use a lowercase UUID, nonempty title and UTC timestamps with milliseconds
   (`YYYY-MM-DDTHH:mm:ss.sssZ`). Use the exact profile identifier above.
+- Writers SHOULD set `document.language` to the primary language of the
+  preview. Use the MDZ 2.0 manifest's BCP 47 subset. The MathTS writer
+  uses `en` for the English headings and instructions in `source-v1`.
+  Readers MUST accept earlier distributions that omit this field.
 - Use `document.md` as the sole entry point. Set `content.encoding` to
   `UTF-8`, `content.markdown_variant` to `CommonMark` and
   `content.extensions` to `["cell"]`. This declaration applies even

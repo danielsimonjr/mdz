@@ -173,6 +173,11 @@ test("§13 MathTS binds a single inactive source and preview with independent ha
   const profile = builtinProfile("mathts-workbook-v1")!;
   expect(profile.id).toBe("https://mdz-format.org/profiles/mathts-workbook/v1");
   expect(m.document.profile).toBe(profile.id);
+  expect(m.document.language).toBe("en");
+  for (const language of ["en-GB", "zh-Hant"]) {
+    const document = { ...m.document, language };
+    expect(mathTSWorkbookErrors({ ...m, document }, members, bytes.length)).toEqual([]);
+  }
   expect(m.extensions.mathts.config.source).toBe(MATHTS_WORKBOOK.source);
   expect(mathTSWorkbookErrors(m, members, bytes.length)).toEqual([]);
   expect(mathTSWorkbookErrors({ ...m, assets: { ...m.assets, fonts: [] } }, members, bytes.length)).toEqual([]);
@@ -181,6 +186,7 @@ test("§13 MathTS binds a single inactive source and preview with independent ha
   const changed = (fields: object) => ({ assets: { data: [{ ...source, ...fields }] } });
   for (const change of [
     { mdz_version: "2.0.1" },
+    { document: { ...m.document, language: "en_US" } },
     { document: { ...m.document, profile: "https://example.org/profiles/other/v1" } },
     { document: { ...m.document, created: "2026-02-30T00:00:00.000Z" } },
     { document: { ...m.document, content_id: "blake3:" + "0".repeat(64) } },

@@ -15,6 +15,7 @@
       "properties": {
         "id": { "type": "string", "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}(?![\\s\\S])" },
         "title": { "type": "string", "minLength": 1 },
+        "language": { "type": "string", "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{1,8})*(?![\\s\\S])" },
         "created": { "$ref": "#/$defs/utc" },
         "modified": { "$ref": "#/$defs/utc" },
         "profile": { "const": "https://mdz-format.org/profiles/mathts-workbook/v1" },

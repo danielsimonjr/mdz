@@ -39,6 +39,23 @@ def checksum(data: bytes, filename: str) -> str:
     return f"{sha256(data).hexdigest()}  {filename}\n"
 
 
+def prose_for_links(text: str) -> str:
+    """Skip code examples, including examples that contain shorter fences."""
+    prose = []
+    fence = ""
+    for line in text.splitlines():
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if fence:
+            # A closing fence must use the same character at least as many times.
+            if marker and marker[1].startswith(fence) and not marker[2].strip(" \t"):
+                fence = ""
+        elif marker and (marker[1][0] == "~" or "`" not in marker[2]):
+            fence = marker[1]
+        else:
+            prose.append(re.sub(r"`[^`\n]*`", "", line))
+    return "\n".join(prose)
+
+
 def collect() -> dict[str, bytes]:
     entries = {}
     for pattern in FILES:
@@ -56,7 +73,7 @@ def collect() -> dict[str, bytes]:
         if name in [SPEC, NOTES] and not re.search(r"(?i)2\.0\.0 (?:— )?release candidate 1\b", text):
             raise ValueError(f"Update candidate version in {name} and builder together")
         # Keep the normative text and review instructions navigable offline.
-        prose = re.sub(r"(?ms)^`{3,}.*?^`{3,}\s*$|`[^`\n]*`", "", text)
+        prose = prose_for_links(text)
         for href in re.findall(r"\]\(([^)]+)\)", prose):
             if href.startswith(("https://", "#")):
                 continue
