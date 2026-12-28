@@ -97,10 +97,13 @@ mdz validate workbook.mdz --profile mathts-workbook-v1
 The validator applies the v2.0 schema and checks archive paths, ZIP streaming
 order, UTF-8 entry points, locale and variant files, asset inventories and
 declared digests. It reports unlisted assets and missing recommended fields
-as warnings. Older archives use the v1 compatibility checks. Both
-`validate` and `verify` limit manifest expansion to 8 MiB during profile
-discovery. An explicit MathTS profile limits expansion to 64 KiB from
-the start. Automatic detection applies the 64 KiB limit once identified.
+as warnings. Older archives use the v1 compatibility checks.
+
+The CLI reads archives into memory. During profile discovery, `validate`
+and `verify` accept regular files up to 512 MiB on disk and limit manifest
+expansion to 8 MiB. Both enforce the tighter 32 MiB archive and 64 KiB
+manifest limits once they identify a MathTS workbook. An explicit MathTS
+profile applies those tighter limits before reading or inflating the file.
 
 When a document declares the
 [MathTS workbook profile](../spec/profiles/mathts-workbook-v1.md),

@@ -55,7 +55,7 @@ import { legacyManifestErrors } from '@mdz-format/validation/legacy';
 import { MATHTS_WORKBOOK, mathTSWorkbookErrors } from '@mdz-format/validation/profiles';
 import { archiveErrors, assetFiles, byHashDigest, contentFiles, digestHex, manifestChecksumBytes, parseManifest, validArchivePath } from '@mdz-format/validation/archive';
 import { localMembers } from '../lib/archive-output.js';
-import { checkedEntryBytes, readManifestBytes } from '../lib/archive-input.js';
+import { checkedEntryBytes, readArchiveBytes, readManifestBytes } from '../lib/archive-input.js';
 import { canonicalManifest } from '../lib/manifest.js';
 import path from 'path';
 import crypto from 'crypto';
@@ -71,7 +71,8 @@ async function verifyCommand(inputPath, options) {
             spinner.fail(chalk.red(`File not found: ${absIn}`));
             process.exit(1);
         }
-        const zip = new AdmZip(absIn);
+        const archive = readArchiveBytes(absIn);
+        const zip = new AdmZip(archive);
         const entries = zip.getEntries();
         const manifestEntry = entries.find((e) => e.entryName === 'manifest.json');
         if (!manifestEntry) {
@@ -91,7 +92,7 @@ async function verifyCommand(inputPath, options) {
             if (errors.length) throw new Error(errors.join('; '));
             const decoder = new TextDecoder('utf-8', { fatal: true });
             if (canonical.document?.profile === MATHTS_WORKBOOK.id) {
-                const issues = mathTSWorkbookErrors(manifest, members, fs.statSync(absIn).size);
+                const issues = mathTSWorkbookErrors(manifest, members, archive.length);
                 if (issues.length) throw new Error(issues.join('; '));
                 decoder.decode(checkedEntryBytes(zip.getEntry(MATHTS_WORKBOOK.source)));
             }

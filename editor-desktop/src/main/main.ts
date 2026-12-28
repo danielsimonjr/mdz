@@ -28,6 +28,7 @@ import {
   assertEditableProfile,
   DeferredVideos,
   isLegacyArchive,
+  isWorkbookProfile,
   openArchive,
   saveArchive,
   ArchiveOpenError,
@@ -154,7 +155,10 @@ ipcMain.handle("archive:open", async (_e, path: string) => {
     const archive = await openArchive(path, nodeFs, videos);
     currentVideos = videos;
     currentRevision = { path, digest: revision(archive), manifest: archive.manifest };
-    return { ok: true, archive: { ...archive, videoId: ++currentVideoId, videos: videos.sizes } };
+    return { ok: true, archive: {
+      ...archive, videoId: ++currentVideoId, videos: videos.sizes,
+      allowCellExecution: !isWorkbookProfile(archive.manifest),
+    } };
   } catch (e) {
     if (e instanceof ArchiveOpenError) {
       return { ok: false, error: e.message };

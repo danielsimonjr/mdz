@@ -59,6 +59,8 @@ declare global {
 interface OpenSession {
   path: string;
   manifest: Record<string, unknown>;
+  /** Main-process profile decision. Editing the preview cannot enable a kernel. */
+  allowCellExecution: boolean;
   /** Original file content — used to detect "modified" state. */
   baseline: string;
 }
@@ -79,6 +81,7 @@ const modeButtons: Record<ViewMode, HTMLButtonElement> = {
 
 let session: OpenSession | null = null;
 let pane: EditorPane | null = null;
+let paneLoading: Promise<EditorPane> | undefined;
 const assetStore = new AssetStore(webCryptoHasher);
 
 const pickerButtons = {
@@ -331,7 +334,7 @@ function setModeButtons(active: ViewMode): void {
 function setPickersEnabled(enabled: boolean): void {
   for (const btn of Object.values(pickerButtons)) btn.disabled = !enabled;
   generateVariantsBtn.disabled = !enabled;
-  runCellsBtn.disabled = !enabled;
+  runCellsBtn.disabled = !enabled || !session?.allowCellExecution;
   diffBtn.disabled = !enabled;
   localeBtn.disabled = !enabled;
 }
@@ -582,6 +585,7 @@ diffBtn.addEventListener("click", openDiffModal);
  */
 let pythonKernel: PythonKernel | null = null;
 async function getPythonKernel(): Promise<PythonKernel> {
+  if (!session?.allowCellExecution) throw new Error("This preview cannot execute cells.");
   if (pythonKernel) return pythonKernel;
   pythonKernel = await loadPyodideKernel();
   return pythonKernel;
@@ -589,7 +593,7 @@ async function getPythonKernel(): Promise<PythonKernel> {
 
 runCellsBtn.addEventListener("click", () => {
   void (async () => {
-    if (!pane) return;
+    if (!pane || !session?.allowCellExecution) return;
     const original = runCellsBtn.textContent;
     runCellsBtn.disabled = true;
     runCellsBtn.textContent = "Loading Python…";
@@ -629,7 +633,7 @@ runCellsBtn.addEventListener("click", () => {
       titleEl.textContent = `Run-cells error: ${(e as Error).message}`;
     } finally {
       runCellsBtn.textContent = original;
-      runCellsBtn.disabled = !session;
+      runCellsBtn.disabled = !session?.allowCellExecution;
     }
   })();
 });
@@ -748,16 +752,11 @@ for (const kind of ["video", "audio", "model", "embed", "data"] as const satisfi
   });
 }
 
-async function ensurePane(initialContent: string): Promise<EditorPane> {
-  if (pane) {
-    pane.setContent(initialContent);
-    setPickersEnabled(true);
-    return pane;
-  }
+function createPane(initialContent: string): Promise<EditorPane> {
   // Replace the placeholder paragraph with an empty preview host so
   // renderMarkdown's output isn't wrapped in the empty state.
   previewHost.innerHTML = "";
-  pane = await createEditorPane(
+  return createEditorPane(
     { sourceHost, previewHost, modeHost: paneEl },
     {
       initialContent,
@@ -776,6 +775,7 @@ async function ensurePane(initialContent: string): Promise<EditorPane> {
       },
       onPreviewRendered: (host, markdown) => {
         const original = session;
+        if (!original?.allowCellExecution) return;
         // Phase 2.3b.1.3: inject Run buttons next to each Python
         // cell. Idempotent — re-renders on debounced source updates
         // don't duplicate buttons.
@@ -798,7 +798,6 @@ async function ensurePane(initialContent: string): Promise<EditorPane> {
       },
     },
   );
-  return pane;
 }
 
 async function openFlow(): Promise<void> {
@@ -811,30 +810,54 @@ async function openFlow(): Promise<void> {
     pathEl.textContent = "";
     return;
   }
-  const manifest = result.archive.manifest as { document?: { title?: string } };
+  await showArchive(result.archive);
+}
+
+type EditorArchive = Extract<Awaited<ReturnType<EditorApi["openFromPath"]>>, { ok: true }>["archive"];
+
+async function showArchive(archive: EditorArchive): Promise<void> {
+  const manifest = archive.manifest as { document?: { title?: string } };
   titleEl.textContent = manifest.document?.title ?? "(untitled)";
   titleEl.classList.remove("empty");
-  pathEl.textContent = result.archive.path;
-  session = {
-    path: result.archive.path,
-    manifest: result.archive.manifest,
-    baseline: result.archive.content,
+  pathEl.textContent = archive.path;
+  const opened: OpenSession = {
+    path: archive.path,
+    manifest: archive.manifest,
+    baseline: archive.content,
+    allowCellExecution: false,
   };
+  // Keep the old pane inert until the new session's content replaces it.
+  session = opened;
+  runCellsBtn.disabled = true;
   setModified(false);
-  await assetStore.loadFromArchive(result.archive.entries, result.archive.videos,
-    path => window.editorApi.readVideo(result.archive.videoId, path));
+  await assetStore.loadFromArchive(archive.entries, archive.videos,
+    path => window.editorApi.readVideo(archive.videoId, path));
+  // The first CodeMirror import may still be rendering another archive.
+  if (paneLoading) await paneLoading;
+  if (session !== opened) return;
   renderAssetList();
   // Pick up references.json (root-level CSL-JSON) for the cite
   // picker's bibliography validation. AssetStore filters to `assets/`
   // entries only, so we read it straight from the archive map.
-  const refsBytes = result.archive.entries.get("references.json");
+  const refsBytes = archive.entries.get("references.json");
   referencesJson = refsBytes ? new TextDecoder().decode(refsBytes) : null;
-  loadSnapshotState(result.archive.entries);
-  loadAnnotationsState(result.archive.entries);
-  loadLocaleState(result.archive.entries);
-  await ensurePane(result.archive.content);
+  loadSnapshotState(archive.entries);
+  loadAnnotationsState(archive.entries);
+  loadLocaleState(archive.entries);
+  opened.allowCellExecution = archive.allowCellExecution;
+  if (pane) {
+    pane.setContent(archive.content);
+  } else {
+    paneLoading = createPane(archive.content);
+    try {
+      pane = await paneLoading;
+    } finally {
+      paneLoading = undefined;
+    }
+  }
+  if (session !== opened) return;
   setPickersEnabled(true);
-  refreshA11y(result.archive.content);
+  refreshA11y(archive.content);
 }
 
 async function saveFlow(): Promise<void> {
@@ -926,26 +949,7 @@ async function importIpynbFlow(): Promise<void> {
     titleEl.textContent = `Imported but couldn't reopen: ${opened.error}`;
     return;
   }
-  const manifest = opened.archive.manifest as { document?: { title?: string } };
-  titleEl.textContent = manifest.document?.title ?? "(untitled)";
-  titleEl.classList.remove("empty");
-  pathEl.textContent = opened.archive.path;
-  session = {
-    path: opened.archive.path,
-    manifest: opened.archive.manifest,
-    baseline: opened.archive.content,
-  };
-  setModified(false);
-  await assetStore.loadFromArchive(opened.archive.entries, opened.archive.videos,
-    path => window.editorApi.readVideo(opened.archive.videoId, path));
-  renderAssetList();
-  const refsBytes = opened.archive.entries.get("references.json");
-  referencesJson = refsBytes ? new TextDecoder().decode(refsBytes) : null;
-  loadSnapshotState(opened.archive.entries);
-  loadAnnotationsState(opened.archive.entries);
-  await ensurePane(opened.archive.content);
-  setPickersEnabled(true);
-  refreshA11y(opened.archive.content);
+  await showArchive(opened.archive);
 }
 
 window.editorApi.onMenu("open", () => {

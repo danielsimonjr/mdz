@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -12,6 +12,27 @@ import { checkedEntryBytes, readManifestBytes } from '../src/lib/archive-input.j
 
 const fixture = join(import.meta.dir, '../../examples/v2/mathts-workbook.mdz');
 const cli = join(import.meta.dir, '../src/index.ts');
+
+test('validate and verify reject oversized archives before opening the ZIP', { timeout: 30000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mdz-archive-limit-'));
+    try {
+        const file = join(dir, 'large.mdz');
+        writeFileSync(file, '');
+        // Use sparse files with no ZIP signature. A ZIP parser would reject
+        // them for a different reason if reached before the budget check.
+        truncateSync(file, MATHTS_WORKBOOK.maxBytes + 1);
+        const explicit = await new MDZValidator(file).validate(MATHTS_WORKBOOK);
+        assert.match(explicit.errors[0].message, /MathTS workbook ZIP exceeds 32 MiB/);
+        truncateSync(file, 512 * 1024 * 1024 + 1);
+        const detected = await new MDZValidator(file).validate();
+        assert.match(detected.errors[0].message, /ZIP exceeds 512 MiB/);
+        const verify = spawnSync(process.execPath, [cli, 'verify', file], { encoding: 'utf8' });
+        assert.equal(verify.status, 1);
+        assert.match(verify.stderr, /ZIP exceeds 512 MiB/);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
 
 test('manifest discovery and STORE size guards run before fetching content', () => {
     const entry = new AdmZip(fixture).getEntry('manifest.json');

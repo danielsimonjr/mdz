@@ -160,10 +160,15 @@ export function isLegacyArchive(archive: Pick<OpenedArchive, "path" | "manifest"
   return /\.mdx$/i.test(archive.path) || "mdx_version" in archive.manifest;
 }
 
+/** Use the original manifest even if the preview omits or forges frozen cell attributes. */
+export function isWorkbookProfile(manifest: Record<string, unknown>): boolean {
+  const document = manifest.document as { profile?: unknown } | undefined;
+  return document?.profile === MATHTS_WORKBOOK.id;
+}
+
 /** A workbook's Markdown is a projection, and its profile forbids extra entries. */
 export function assertEditableProfile(manifest: Record<string, unknown>): void {
-  const document = manifest.document as { profile?: unknown } | undefined;
-  if (document?.profile === MATHTS_WORKBOOK.id) {
+  if (isWorkbookProfile(manifest)) {
     throw new ArchiveSaveError("MathTS workbook distributions are read-only. Edit the .mtsw source and export a new archive.");
   }
 }

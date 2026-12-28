@@ -15,7 +15,7 @@ import { legacyManifestErrors } from '@mdz-format/validation/legacy';
 import { historyGraphErrors } from '@mdz-format/validation/history';
 import { archiveErrors, assetFiles, byHashDigest, contentFiles, parseManifest, supportFiles } from '@mdz-format/validation/archive';
 import { localMembers } from '../lib/archive-output.js';
-import { checkedEntryBytes, readManifestBytes } from '../lib/archive-input.js';
+import { checkedEntryBytes, readArchiveBytes, readManifestBytes } from '../lib/archive-input.js';
 import { verifyDigests } from './verify.js';
 import { buildReport as buildA11yReport } from '../lib/a11y.js';
 
@@ -77,20 +77,16 @@ class MDZValidator {
         // A declared profile is discoverable only after reading the manifest.
         // An explicit profile lets us enforce its limits before opening the ZIP.
         const requestedWorkbook = requestedProfile?.id === MATHTS_WORKBOOK.id;
-        const archiveSize = fs.statSync(this.filePath).size;
-        if (requestedWorkbook && archiveSize > MATHTS_WORKBOOK.maxBytes) {
-            this.addIssue(Level.ERROR, 'MathTS workbook ZIP exceeds 32 MiB');
-            return this.getResults();
-        }
-
         // 2. Check the ZIP headers before reading or decoding any content.
-        let members;
+        let members, archiveSize;
         try {
-            this.zip = new AdmZip(this.filePath);
+            const archive = readArchiveBytes(this.filePath, requestedWorkbook);
+            archiveSize = archive.length;
+            this.zip = new AdmZip(archive);
             this.entries = this.zip.getEntries();
             members = localMembers(this.entries);
         } catch (e) {
-            this.addIssue(Level.ERROR, 'Not a valid ZIP archive', e.message);
+            this.addIssue(Level.ERROR, 'Not a valid ZIP archive: ' + e.message);
             return this.getResults();
         }
 

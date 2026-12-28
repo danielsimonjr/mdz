@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { zipSync, unzipSync } from "fflate";
 import {
+  isWorkbookProfile,
   openArchive,
   saveArchive,
   ArchiveOpenError,
@@ -47,6 +48,7 @@ describe("openArchive", () => {
     const fs = new MemoryFs();
     fs.seed("/tmp/x.mdz", buildMdz());
     const archive = await openArchive("/tmp/x.mdz", fs);
+    expect(isWorkbookProfile(archive.manifest)).toBe(false);
     expect(archive.path).toBe("/tmp/x.mdz");
     expect((archive.manifest.document as { title: string }).title).toBe(
       "Editor Shell Smoke",
@@ -131,6 +133,7 @@ describe("saveArchive", () => {
     const bytes = readFileSync(new URL("../../examples/v2/mathts-workbook.mdz", import.meta.url));
     fs.seed("study.mdz", bytes);
     const opened = await openArchive("study.mdz", fs);
+    expect(isWorkbookProfile(opened.manifest)).toBe(true);
     expect(opened.content).toContain("# MathTS workbook");
     const edited = { manifest: opened.manifest, content: "Edited preview" };
     const stripped = { ...edited, manifest: MINIMAL_MANIFEST };
