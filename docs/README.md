@@ -11,6 +11,34 @@ Welcome to the MDZ (Markdown Zipped Container) development documentation. This g
 | [Format Internals](format-internals.md) | Deep technical reference for the MDZ format structure |
 | [Contributing](../CONTRIBUTING.md) | Contributors to the MDZ specification and reference implementations |
 
+## Documentation index
+
+| Document | What it holds |
+|----------|---------------|
+| [POSITIONING.md](POSITIONING.md) | One-page pitch: what MDZ is and is not |
+| [COMPETITIVE.md](COMPETITIVE.md) | Comparison vs Quarto, Jupyter Book, Curvenote, Manubot, Stencila |
+| [FUNDING.md](FUNDING.md) | Resourcing reality and funding options |
+| [PARTNERSHIPS.md](PARTNERSHIPS.md) | Outreach plan for preprint servers and journals |
+| [SUPPORT_MATRIX.md](SUPPORT_MATRIX.md) | Feature × implementation support, keyed by spec section |
+| [implementation-guide.md](implementation-guide.md) | Building an MDZ reader or writer in any language |
+| [tool-builder-guide.md](tool-builder-guide.md) | Building converters, validators and utilities |
+| [format-internals.md](format-internals.md) | Deep format-structure reference |
+| [format-internals/epub-mdz-fidelity.md](format-internals/epub-mdz-fidelity.md) | EPUB ↔ MDZ loss tables per direction |
+| [for-authors/SUBMITTING.md](for-authors/SUBMITTING.md) · [for-authors/DOI.md](for-authors/DOI.md) | Authoring, ipynb+tex conversion, DOI workflows |
+| [for-journals/EDITORIAL.md](for-journals/EDITORIAL.md) | Validation and JATS-XML production path |
+| [for-reviewers/REPRODUCING.md](for-reviewers/REPRODUCING.md) | Re-executing cells and verifying provenance |
+| [governance/](governance/) | CG charter, RFC process, release engineering, trademark |
+| [rfcs/0000-v2-interoperability.md](rfcs/0000-v2-interoperability.md) · [rfcs/0001-mdz-canonical-names.md](rfcs/0001-mdz-canonical-names.md) | Draft RFCs under the RFC process |
+| [security/CSP.md](security/CSP.md) · [security/SIGNATURE_TRUST.md](security/SIGNATURE_TRUST.md) · [security/THREAT_MODEL.md](security/THREAT_MODEL.md) | CSP profile, signature trust model, threat model |
+| [decisions/content-addressing-evolution.md](decisions/content-addressing-evolution.md) | Content-addressing ADR (Q1 deferred to v3.0, Q2 rejected) |
+| [proposals/streaming.md](proposals/streaming.md) | HTTP-Range streaming design; read side shipped, spec clause open |
+
+Completed plans move to `docs/archive/` with a one-line evidence note.
+No plan qualified for archiving as of 2026-12-28.
+
+The normative specification lives in [`../spec/`](../spec/); the phase
+plan is [`../ROADMAP.md`](../ROADMAP.md).
+
 ## Quick Orientation
 
 MDZ is fundamentally simple: it's a **ZIP file** containing **Markdown** plus **assets**. Every implementation follows this pattern:
@@ -119,7 +147,8 @@ When implementing MDZ support, you'll face these choices:
 Use `examples/example-document.mdz` as a reference test file. You can also:
 
 1. Create test documents with the Python script
-2. Open your output in the web editor to verify
+2. Open your output in the legacy web editor (`legacy/editor/index.html`)
+   or the production viewer to verify
 3. Use any ZIP utility to inspect structure
 
 ## Getting Help

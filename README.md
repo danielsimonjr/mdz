@@ -320,9 +320,9 @@ See [cli/README.md](cli/README.md) for full documentation.
 
 ### Desktop editor (Phase 2.3, supported)
 
-The production editor lives at `editor-desktop/` — Electron 31 +
+The production editor lives at `editor-desktop/` — Electron 42 +
 Vite + CodeMirror 6 + a live `<mdz-viewer>` preview pane. Ships
-394 vitest cases across 21 test files; signed installers for
+394 vitest cases across 22 test files; signed installers for
 macOS / Windows / Linux are produced by the Phase 2.3a.6 release
 pipeline once code-signing secrets are wired in CI.
 

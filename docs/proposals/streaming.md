@@ -1,8 +1,12 @@
 # Proposal: Streaming / lazy-loading for large MDZ archives
 
-**Status:** Draft (Phase 4.4 of ROADMAP.md). Pre-spec — gathering
-feedback from implementers before the 500 MB in-memory ceiling becomes
-a binding constraint on real use cases.
+**Status:** Read side implemented; pre-spec for the normative clause
+(Phase 4.4 of ROADMAP.md). The viewer ships opt-in HTTP Range reads and
+deferred media loading in `packages/mdz-viewer/src/archive.ts`
+(`openRanges` + a `pending` entry map + on-demand `loadAsset` with
+content-hash verification), with the full-inflation path as fallback.
+Still open: the feedback questions below, and the spec clause they
+inform.
 
 **Target audience:** viewer / editor implementers, preprint-server
 operators, anyone ingesting MDZ archives larger than ~100 MB.
@@ -11,9 +15,11 @@ operators, anyone ingesting MDZ archives larger than ~100 MB.
 
 ## The problem
 
-MDZ v2.0 loads the entire archive into memory via `fflate.unzipSync`:
+MDZ v2.0's eager path loads the entire archive into memory via
+`fflate.unzipSync` (http(s) sources now take the Range path described
+below; full inflation remains the fallback):
 
-- Viewer: 500 MB hard ceiling (`MAX_TOTAL_INFLATED_BYTES` in
+- Viewer eager path: 500 MB hard ceiling (`MAX_TOTAL_INFLATED_BYTES` in
   `packages/mdz-viewer/src/archive.ts`).
 - Rust binding: 500 MB hard ceiling (same constant in `bindings/rust`).
 - Python reference: no ceiling, but the pattern is the same — unzip
@@ -109,7 +115,8 @@ Node, `zip` for Rust) handles this natively — they support
 "random-access mode" where the library reads the CD first and returns
 entry metadata without inflating anything.
 
-Change required: the viewer's `Archive` / `LoadedArchive` types shift
+Change shape (the shipped implementation keeps both paths — see the
+migration plan): the viewer's `Archive` / `LoadedArchive` types shift
 from "eager Map of bytes" to "lazy entry reader". Concretely:
 
 ```ts
@@ -133,9 +140,11 @@ export interface LoadedArchive {
 }
 ```
 
-The synchronous `entries.get(path)` goes away; callers become async.
-This is a breaking change for the 0.1.x viewer API — scheduled for the
-0.2 release.
+The shipped reader does not drop the synchronous map yet: `entries`
+stays for local files, cache hits and fallback, while http(s) sources
+resolve through `pending` + `loadAsset(path)` (async, hash-verified).
+Removing the map remains a breaking change scheduled for a later
+release.
 
 ### Asset resolution under streaming
 
@@ -190,15 +199,19 @@ cache API.
 
 ## Migration plan
 
-1. **0.1.x viewer (current):** in-memory with 500 MB ceiling. Ship.
-2. **0.2 viewer (Phase 4.4):** introduce async `getEntry` API alongside
-   the existing `entries` Map (marked deprecated). Both work. Lazy
-   loading enabled by default over HTTPS; flag `eager: true` preserves
-   old behavior for callers that depend on it.
-3. **0.3 viewer:** remove the Map. All access goes through `getEntry`.
-   Breaking change announced one minor version in advance per the
-   backward-compat policy.
-4. **1.0 viewer:** streaming is the default, eager is opt-in.
+1. **0.1.x viewer:** in-memory with 500 MB ceiling. Shipped.
+2. **Read-side streaming (Phase 4.4):** shipped. HTTP(S) sources take
+   the Range path — `openRanges` reads the central directory, the
+   manifest and entry point load eagerly, remaining entries sit in
+   `pending` and inflate on demand via `loadAsset` — while the existing
+   `entries` Map keeps working for local files and cache hits. Both
+   paths coexist; this is the "both APIs work" state step 2 asked for,
+   under the names in `packages/mdz-viewer/src/archive.ts`.
+3. **Later viewer:** remove the Map. All access goes through the lazy
+   accessor. Breaking change announced one minor version in advance per
+   the backward-compat policy. Still open.
+4. **1.0 viewer:** streaming is the default, eager is opt-in. Still
+   open.
 
 ---
 
