@@ -231,15 +231,15 @@ cross-file reference resolution planned for v2.1.
 | `mdz extract <file> [out]` | ✓ works | Unzips the archive |
 | `mdz edit <file>` | ✓ works | Interactive terminal editor |
 | `mdz create [name]` | ✓ works | Interactive wizard; no `--profile` yet |
-| `mdz validate <file>` | ✓ works | Structural only; no profile rules |
+| `mdz validate <file>` | ✓ works | Structural checks plus profile rules via `--profile` |
 | `mdz import-ipynb` | ✓ works (starter) | Jupyter .ipynb → MDZ; cells + outputs + images converted |
 | `mdz sign` | ⏳ planned (Phase 3.2) | Ed25519/RS256/ES256 signing; spec'd in v2.0 §16 |
 | `mdz verify` | ✓ works (structural) | Chain + integrity check; crypto-verify is Phase 3.2 |
 | `mdz export-jats` | ✓ works (starter) | JATS 1.3 XML for journal ingest pipelines |
 | `mdz export-epub` | ✓ works (starter) | EPUB 3.3 package for Calibre / readium / iBooks |
-| `--profile` validation | ⏳ planned (Phase 2) | Enforces scientific-paper rules |
+| `--profile` validation | ✓ works | Bundled: `mdz-core`, `mdz-advanced`, `scientific-paper-v1`, `api-reference-v1`, `mathts-workbook-v1`, or a path |
 | `view.mdz-format.org` hosted viewer | ⏳ planned (Phase 2.2) | Domain not yet registered |
-| `@mdz-format/viewer` web component | ⏳ planned (Phase 2.1) | npm scope not yet registered |
+| `@mdz-format/viewer` web component | ✓ ships (source) | npm publication pending; package is `private` |
 
 Until the planned items ship, hand-assembly + pandoc + manual ZIP
 manipulation cover most of the gap.
@@ -247,5 +247,5 @@ manipulation cover most of the gap.
 ## Get help
 
 - GitHub issues: [link]
-- Example papers: `examples/scientific-paper/` (TBD — Phase 0 deliverable)
+- Example papers: `examples/scientific-paper/` ships with a source tree that validates against `scientific-paper-v1`
 - Discussion forum: [link, TBD]

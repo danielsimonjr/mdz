@@ -42,6 +42,8 @@ mdz/
 │   └── profiles/
 │       ├── scientific-paper-v1.json                # tightened v1.1
 │       ├── api-reference-v1.json
+│       ├── mdz-core-v1.json                        # Core conformance level
+│       ├── mathts-workbook-v1.json                 # MathTS workbook profile
 │       └── mdz-advanced-v1.json                    # opt-in enterprise
 ├── implementations/
 │   ├── typescript/
@@ -204,9 +206,9 @@ bun run build          # Windows x64 -> dist/mdz.exe
 bun run build:all      # win-x64, macos-x64, macos-arm64, linux-x64
 ```
 
-### Web Editor
+### Web Editor (legacy demo)
 ```bash
-cd editor
+cd legacy/editor
 python -m http.server 8080
 # Open http://localhost:8080 in browser
 ```
