@@ -8,6 +8,8 @@ provenance, and accessibility metadata.
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Specification](https://img.shields.io/badge/Spec-v2.0.0--rc.1-blue.svg)](spec/MDZ_FORMAT_SPECIFICATION_v2.0.md)
 
+[Website](https://danielsimonjr.com/mdz-format/) · [Buy me a coffee](https://buymeacoffee.com/danielsimonjr)
+
 Visit the [MDZ Format website](https://danielsimonjr.com/mdz-format/) to
 download a sample archive and try the MathTS workbook profile.
 
